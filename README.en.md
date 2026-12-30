@@ -6,31 +6,33 @@
 
 ![preview](docs/preview-dark.png)
 
-A usage gauge for Claude Code, built on [Claude Code Mods](https://x.com/ClaudeCodeLog/status/2105721924470878244) (2.1.287+). The top two bands are the Classic look (mid-task, and close to the limits); the bottom one is the Terminal look.
+A usage gauge for Claude Code, built on [Claude Code Mods](https://x.com/ClaudeCodeLog/status/2105721924470878244) (2.1.323+). From the top: Classic (mid-task, and running low), Minimal, Terminal. The picture is laid out from what the mod really draws, but it is not a Desktop screenshot; buttons and spacing follow the app.
 
 ### What it shows
 
-- **Context**: how full the window is, in percent and tokens; red when auto-compact is near (`compacts soon`).
-- **Usage limits**: the 5-hour and weekly windows with reset countdowns, plus this session's cost. Read from Anthropic when the session starts (no need to wait for the first reply), and again any time from ◉ → ↻ Refresh or `/gauge usage` (at most once a minute).
+- **Context**: how far the conversation is on the way to auto-compaction, in percent and tokens, colored when it is near. Claude Code reports where that is for your session. Claude's own meter counts the whole window instead, so the two differ.
+- **Usage limits**: the 5-hour and weekly windows with reset countdowns, plus this session's cost. Read from Anthropic when the session starts (no need to wait for the first reply), and again any time from the status panel's ↻ Refresh or `/gauge usage` (at most once a minute). A model's own weekly window (such as 7d Opus) joins the band from 70%; below that it is in the panel.
 - **While a task runs**: what Claude is doing (thinking, writing, tools) and for how long, tokens per second, the running tool, and a **■ Stop** button.
 - **Done notice**: a toast when a turn that took over 20 seconds ends.
 
 ### What it does
 
 - **Auto wrap-up** (off by default): separate rules for the 5-hour and weekly windows. When one passes its threshold while a task runs, a 10-second countdown, then a note into the running turn: finish the step, save, write a handoff. Once per window.
-- **/compact rule**: past a context percent you set (70% by default), remind you to `/compact`, or compact on its own while idle.
-- **Model control**: one button in the band: the five positions as dots (●○○○○, the filled one is current) and the model name. Press it and a picker opens inside the band: five positions, Fast mode, output style. Each position is a model and an effort level: an alias that follows the latest version (`sonnet`, `opus`…), a 1M variant, a pinned version (`claude-opus-5-5`…), or any id you type. Defaults: Sonnet low → Sonnet high → Opus medium → Opus xhigh → Fable high. Fable stays locked until you turn on "Max plan" in settings.
-- **Timeline**: a colored mark on each of your messages (green done, red failed, amber stopped) with a hover card. **History** (≡) lists, per prompt, the time, what you asked and what Claude answered (the opening of each, free), with a filter; a press jumps back to it. One-line AI summaries are off by default (one Haiku 5.5 call per prompt, uses tokens).
-- **Claude status & usage** (◉): claude.ai, the API, Claude Code and the rest, open incidents, and the usage just read. Fetched only when you press ↻ Refresh.
+- **/compact rule**: past a percent of the way to auto-compaction you set (70% by default), remind you to `/compact`, or compact on its own while idle.
+- **Model control**: one button in the band: the five positions as dots, and the model the session really runs on. Press it and a picker opens inside the band: five positions, Fast mode, output style. Each position is a model and an effort level: an alias that follows the latest version (`sonnet`, `opus`…), a 1M variant, a pinned version (`claude-opus-5-6`…), or any id you type (Other id… in settings). Defaults: Sonnet low → Sonnet high → Opus medium → Opus xhigh → Fable high. Fable stays locked until you turn on "Max plan" in settings.
+- **Timeline**: a colored mark on each of your messages (green done, red failed, amber stopped) with a hover card. **History** (◷, or ≡ in the Terminal look) lists, per prompt, the time, what you asked and what Claude answered (the opening of each, free), with a filter; a press jumps back to it. One-line AI summaries are off by default (one Haiku 5.5 call per prompt, uses tokens).
+- **Claude status & usage** (⋯, or ◉ in the Terminal look): claude.ai, the API, Claude Code and the rest, open incidents, and the usage just read. Fetched only when you press ↻ Refresh.
 - **You should know**: turn Anthropic's built-in side agent (`cc-plugin-you-should-know@builtin`) on or off.
-- **Settings**: `/gauge settings` or ⚙ in the band, in four tabs: Usage, Models, Timeline, Display.
+- **Settings**: `/gauge settings`, or ⋯ → Settings (⚙ in the Terminal look), in four tabs: Usage, Models, Timeline, Display.
 
 ### Looks
 
-- **Classic** (default): deep green, amber and red, drawn as SVG.
-- **Minimal**: quiet tones, small caps.
-- **Terminal**: the original text bars (`◆ ctx ━━━── │ 5h ▰▱▱▱▱`), always one line, everywhere.
-- Text size S / M / L (Classic and Minimal). The SVG follows Claude's theme.
+- **Classic** (default): a figure and a thin bar each, drawn with the app's own elements in your theme's colors, light or dark. Quiet until something runs low.
+- **Minimal**: figures alone; only the one that needs you takes a color and a note.
+- **Terminal**: the original text bars (`◆ ctx ━━━── │ 5h ▰▱▱▱▱`), always one line, and monospaced on Desktop and VS Code too. In a terminal every look is this one.
+- Text size S / M / L (Classic and Minimal).
+
+A narrow window drops the notes first, then the cost, then the weekly window. The controls always stay.
 
 ### Install (CLI and Desktop)
 
@@ -109,7 +111,7 @@ Things that change the conversation: ■ Stop; auto wrap-up (a fixed note); the 
   - `https://status.claude.com/api/v2/summary.json`: only on ↻ Refresh, no credentials.
   - `https://api.anthropic.com/api/oauth/usage`: at session start (can be turned off in settings), on ↻ Refresh and on `/gauge usage`, at most once a minute. It uses Claude Code's own login: the mod gets an opaque handle, never the token, and Claude Code only sends it to Anthropic.
 - The only Claude Code commands it runs are `/model`, `/effort`, `/fast`, `/plugin enable|disable cc-plugin-you-should-know@builtin`, and `/config`'s `outputStyle`. Model ids are limited to letters, digits and `. _ - [ ] :`, checked when typed and again when switching.
-- No programs, no project files. The SVGs hold only numbers and fixed labels, never your text or Claude's. Text from the status page and the usage answer is length-capped.
+- No programs, no project files. Text from the status page and the usage answer is length-capped and only shown.
 - The wrap-up note and auto /compact are fixed, and off or remind-only by default.
 
 ### Known limits
@@ -120,7 +122,8 @@ Things that change the conversation: ■ Stop; auto wrap-up (a fixed note); the 
 - The timeline only knows messages since the mod loaded and is cleared on restart; a few turns without a message id cannot jump back.
 - The mod cannot see your plan: turn on "Max plan" yourself to unlock Fable.
 - Fast mode depends on your account (it may need usage credits).
-- Switching models from the picker leaves `/model` and `/effort` lines in the transcript.
+- Switching models from the picker leaves `/model` and `/effort` lines in the transcript, and Claude Code saves the choice as the default for new sessions.
+- Before a session's first request Claude Code does not tell mods the effort level, so the control names the model alone.
 
 ### Development
 

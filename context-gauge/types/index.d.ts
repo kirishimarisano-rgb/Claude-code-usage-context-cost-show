@@ -5,12 +5,15 @@ export type Category = { name: string; tokens: number }
 export type Meter = {
   tokens?: number
   window: number
+  // Of the model's whole window, as Claude Code's own meter counts it.
   percent?: number
+  // Where auto-compaction runs, in tokens; absent while it is off.
   threshold?: number
   isAutoCompact: boolean
   categories: Category[]
   limits: Limit[]
   usd?: number
+  // How much the context grew or shrank when it last changed.
   delta?: number
 }
 
@@ -57,11 +60,13 @@ export type WrapRule = { isOn: boolean; at: number }
 
 export type LookStyle = 'classic' | 'minimal' | 'terminal'
 
-export type Look = { style: LookStyle; size: 's' | 'm' | 'l' }
+export type TextSize = 's' | 'm' | 'l'
+
+export type Look = { style: LookStyle; size: TextSize }
 
 export type EffortName = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
-// One position of the model slider: a /model alias and an /effort level.
+// One position of the model control: what /model and /effort are given.
 export type Slot = { model: string; effort: EffortName }
 
 export type ModelPrefs = {
@@ -71,9 +76,14 @@ export type ModelPrefs = {
   hasMax: boolean
 }
 
+// The timeline: a mark on each of your messages, and the AI one-line
+// summaries in History (they cost tokens).
+export type TimelinePrefs = { isAiSummary: boolean; isMarked: boolean }
+
 export type GaugeSettings = {
   wrap5h: WrapRule
   wrap7d: WrapRule
+  // `at` is a percent of the way to auto-compaction, as the band shows it.
   compact: { mode: CompactMode; at: number }
   footer: FooterMode
   look: Look
@@ -82,10 +92,6 @@ export type GaugeSettings = {
   // Ask Anthropic for the 5-hour and weekly usage when the session starts.
   isUsageAtStart: boolean
 }
-
-// The timeline: a mark on each of your messages, and the AI one-line
-// summaries in History (they cost tokens).
-export type TimelinePrefs = { isAiSummary: boolean; isMarked: boolean }
 
 // Claude's service status as status.claude.com last answered it.
 export type ServiceStatus = {
@@ -97,16 +103,25 @@ export type ServiceStatus = {
   error?: string
 }
 
+// The last try at reading the limits from Anthropic.
+export type UsageCheck = {
+  at: number
+  error?: string
+  // A request went out: the next one waits a minute.
+  isAsked?: boolean
+}
+
 // What the session runs now, as the last request and this mod's switches saw it.
 export type Current = {
   model?: string
-  effort?: string
+  // Absent until a request tells it; null where the model takes none.
+  effort?: string | null
+  // The position picked here, kept only while it is what the session runs.
   slot: number | null
   fast: boolean | null
   outputStyle?: string
   styles: string[]
   youShouldKnow: boolean | null
-  theme?: string
 }
 
 export type EntryStatus = 'running' | 'ok' | 'error' | 'stopped'
@@ -151,11 +166,12 @@ declare module 'claude-code' {
       current: Current
       timeline: Entry[]
       settingsTab: SettingsTab
+      customSlot: number | null
       isPickerOpen: boolean
       historyQuery: string
       isStatusOpen: boolean
       serviceStatus: ServiceStatus | null
-      usageCheck: { at: number; error?: string } | null
+      usageCheck: UsageCheck | null
     }
   }
 }
