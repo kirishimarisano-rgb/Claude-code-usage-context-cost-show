@@ -6,22 +6,22 @@ import type { Phase, ToolRow, TurnRow } from '../types'
 import { answer } from './commands'
 import { count, elapsed, speed } from './format'
 import { ensureTicker, quietly, shift, startLive } from './live'
-import { loadModes } from './models'
-import { checkCompact, checkWrap, settleTurn } from './rules'
+import { loadModes, noteSwitch } from './models'
+import { afterStep, checkCompact, checkWrap, settleTurn } from './rules'
 import { loadSettings } from './settings'
 import {
+  readCurrent,
   readLive,
   readMeter,
   readSettings,
   updateCurrent,
   updateHistory,
   updateLive,
-  updateMeter,
   updateWrap,
 } from './state'
 import { footerLine } from './text'
 import { claimEntry, closeEntry, noteDelivery, noteTool, oneLine, recordPrompt, TIMELINE_PANE } from './timeline'
-import { checkUsage, limitsOf, mergeLimits, refreshMeter } from './usage'
+import { checkUsage, measureSoon, noteFigures, refreshMeter, startMinuteHand } from './usage'
 import { drawBand } from './views/band'
 import { drawGauge } from './views/gauge'
 import { drawHistory, drawMark } from './views/history'
@@ -68,6 +68,7 @@ export const register: Register = on => {
         if (await readLive($)) ensureTicker($)
       },
       () => setUp($),
+      () => startMinuteHand($),
     )
 
     return next(e)
@@ -84,27 +85,28 @@ export const register: Register = on => {
   on('command.run', { command: 'gauge' }, async ($, e) => ({ text: await answer($, e.args) }))
 
   on('session.measure', async ($, e, next) => {
-    const now = await $.clock.now()
-    const before = await readMeter($)
-    const { tokens, window, percent } = e.context
-    const hasMoved = tokens !== undefined && before?.tokens !== undefined && tokens !== before.tokens
-    await updateMeter($, m => ({
-      threshold: m?.threshold,
-      isAutoCompact: m?.isAutoCompact ?? true,
-      categories: m?.categories ?? [],
-      tokens,
-      window,
-      percent,
-      limits: mergeLimits(m?.limits ?? [], limitsOf(e.rateLimits), now),
-      usd: e.cost?.usd,
-      delta: hasMoved ? tokens - before.tokens! : m?.delta,
-    }))
-    const isContext = e.changed.includes('context')
-    if (isContext && (!before || before.window !== window || !(await readLive($)))) await refreshMeter($)
+    await noteFigures($, e, e.changed.includes('context'))
     await checkWrap($, (await readMeter($))?.limits ?? [])
-    if (isContext) await checkCompact($)
+    if (e.changed.includes('context')) await checkCompact($)
 
     return next(e)
+  })
+
+  // The engine measures at the next reply; until then the band would keep the
+  // figures from before the compaction, or before the command.
+  on('session.compact', async ($, e, next) => {
+    const compacted = await next(e)
+    measureSoon($)
+
+    return compacted
+  })
+
+  on('command.run', { command: ['model', 'effort', 'autocompact', 'config', 'rewind'] }, async ($, e, next) => {
+    const answered = await next(e)
+    await noteSwitch($, e.command, e.args)
+    measureSoon($)
+
+    return answered
   })
 
   // Each prompt the person sends starts a line on the timeline; its row's id
@@ -131,8 +133,14 @@ export const register: Register = on => {
   })
 
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId) return yield* next(e)
-    // What the request really runs on, whoever switched it.
+    if (e.agentId) {
+      const answered = yield* next(e)
+      await afterStep($)
+      return answered
+    }
+    // What the request really runs on, whoever switched it. Each model has a
+    // window of its own.
+    if ((await readCurrent($)).model !== e.model) measureSoon($)
     await updateCurrent($, c => ({ ...c, model: e.model, effort: e.effort === undefined ? null : String(e.effort) }))
     await shift($, 'waiting')
     let phase: Phase = 'waiting'
@@ -152,6 +160,7 @@ export const register: Register = on => {
       }
     })
     await shift($, 'tool')
+    await afterStep($)
 
     return result
   })
@@ -161,7 +170,7 @@ export const register: Register = on => {
     if (!turnId) return next(e)
     const startedAt = await $.clock.now()
     const row: ToolRow = { id: e.tool_use_id, name: String(e.tool), startedAt, ms: null, isError: false }
-    await updateLive($, l => (l ? { ...l, tools: [...l.tools, row].slice(-30) } : l))
+    await updateLive($, l => (l ? { ...l, tools: [...l.tools, row].slice(-30), toolCount: l.toolCount + 1 } : l))
     const result = await next(e)
     const ms = (await $.clock.now()) - startedAt
     const isError = Boolean((result as { isError?: boolean }).isError)
@@ -182,7 +191,7 @@ export const register: Register = on => {
       toolMs: l.toolMs,
       outTokens: l.outTokens,
       tps: speed(l),
-      tools: l.tools.length,
+      tools: l.toolCount,
       isAborted: e.isAborted,
     }
     await updateHistory($, rows => [...rows, row].slice(-20))

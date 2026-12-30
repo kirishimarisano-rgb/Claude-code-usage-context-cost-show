@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { band, bars, complete, engine, inHours, line, measure, measured, run, shown, turn } from './support'
+import { band, bars, complete, engine, inHours, line, measure, measured, run, shown, start, step, SUMMARY, turn, typed } from './support'
 
 const SURFACES = ['terminal', 'desktop', 'vscode'] as const
 const LOOKS = ['classic', 'minimal', 'terminal'] as const
@@ -17,18 +17,133 @@ test('the band shows the context and the limits, on every surface that has one',
   }
 })
 
-test('the context counts toward auto-compaction, not the whole window', async ($, on) => {
-  // Auto-compaction near 400k in a 1M window: 374k is nearly there, not 37%.
-  const world = engine(on, { threshold: 400_000 })
-  await measured($, world, measure(374_000, 10, { window: 1_000_000 }))
+// Auto-compaction as Claude Code sets it for a 1M model: a 400k window,
+// compacted at 367k.
+const AT_400K = { compactWindow: 400_000, threshold: 367_000 }
+
+test('the context percent is Claude Code’s own, and warns by where compaction runs', async ($, on) => {
+  const world = engine(on, AT_400K)
+  await measured($, world, measure(148_000, 10, { window: 1_000_000 }))
   const desktop = await $.ui.mount({ ...band(), surface: 'desktop' })
-  expect(await shown(desktop)).toMatch(/94% \| 374k \/ 400k/)
-  expect((await bars(desktop))[0]).toBe('94%')
+  // What /context and the status line say: 148k of 400k.
+  expect(await shown(desktop)).toMatch(/37% \| 148k \/ 400k/)
+  await measured($, world, measure(345_000, 10, { window: 1_000_000 }))
+  expect(await shown(desktop)).toMatch(/86% \| compacts at 367k/)
+  expect((await bars(desktop))[0]).toBe('86%')
   await desktop.unmount()
   const terminal = await $.ui.mount({ ...band(140), surface: 'terminal' })
-  expect(await line(terminal)).toMatch(/94% 374k\/400k ⚠ compacts soon/)
+  expect(await line(terminal)).toMatch(/86% 345k\/400k \+197k ⚠ compacts soon/)
   await terminal.unmount()
-  expect(await run($, 'show')).toMatch(/🔴 CONTEXT .* 94%  374k \/ 400k, compacts soon/)
+  expect(await run($, 'show')).toMatch(/🔴 CONTEXT .* 86%  345k \/ 400k, compacts soon/)
+})
+
+test('with auto-compaction off the context is of the model’s window, and nothing compacts', async ($, on) => {
+  const world = engine(on, { compactWindow: 300_000 })
+  await measured($, world, measure(190_000, 10))
+  for (const look of LOOKS) {
+    await run($, `look ${look}`)
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...band(140), surface })
+      expect(await shown(ui)).toMatch(/95%/)
+      expect(await shown(ui)).not.toMatch(/compacts/)
+      await ui.unmount()
+    }
+  }
+  expect(await run($, 'show')).toMatch(/95%  190k \/ 200k, nearly full/)
+})
+
+test('before the first reply, and in a resumed conversation, the context is estimated, not 0%', async ($, on) => {
+  const world = engine(on, { ...AT_400K, estimate: 120_000 })
+  world.figures = measure(undefined, 10, { window: 1_000_000 })
+  await start($)
+  const ui = await $.ui.mount({ ...band(140), surface: 'terminal' })
+  expect(await line(ui)).toMatch(/ctx ━+─+ 30% 120k\/400k/)
+  // The first reply corrects the estimate: that is no growth to show.
+  await measured($, world, measure(123_000, 10, { window: 1_000_000 }))
+  expect(await line(ui)).toMatch(/31% 123k\/400k │/)
+  await ui.unmount()
+})
+
+test('a long task moves the context with every request, not only at its end', async ($, on) => {
+  const world = engine(on, AT_400K)
+  await measured($, world, measure(100_000, 10, { window: 1_000_000 }))
+  await turn($, 't')
+  const ui = await $.ui.mount({ ...band(140), surface: 'terminal' })
+  // The engine raises no measure until the turn is done.
+  for (const [tokens, text] of [[140_000, '35% 140k/400k +40k'], [180_000, '45% 180k/400k +80k']] as const) {
+    world.figures = measure(tokens, 12, { window: 1_000_000 })
+    await step($, 't', 'claude-opus-5-6', 'high')
+    expect(await line(ui)).toContain(text)
+  }
+  expect(await line(ui)).toMatch(/5h ▰▱▱▱▱ 12%/)
+  await complete($, 't')
+  await measured($, world, measure(180_000, 12, { window: 1_000_000 }))
+  // What the whole turn added, not its last request.
+  expect(await line(ui)).toMatch(/45% 180k\/400k \+80k/)
+  await ui.unmount()
+})
+
+test('a compaction shows at once, though the engine measures only at the next reply', async ($, on) => {
+  const world = engine(on, AT_400K)
+  on('session.compact', () => ({ messages: SUMMARY }))
+  await measured($, world, measure(300_000, 10, { window: 1_000_000 }))
+  const ui = await $.ui.mount({ ...band(140), surface: 'terminal' })
+  await $.session.compact({ trigger: 'manual', messages: SUMMARY } as never)
+  world.figures = measure(undefined, 10, { window: 1_000_000 })
+  world.estimate = 32_000
+  await world.clock.advance(1500)
+  expect(await line(ui)).toMatch(/8% 32k\/400k -268k/)
+  await ui.unmount()
+})
+
+test('a window moved by /autocompact shows without waiting for a reply', async ($, on) => {
+  const world = engine(on, AT_400K)
+  await measured($, world, measure(200_000, 10, { window: 1_000_000 }))
+  const ui = await $.ui.mount({ ...band(140), surface: 'terminal' })
+  expect(await line(ui)).toMatch(/50% 200k\/400k/)
+  world.compactWindow = 1_000_000
+  world.threshold = 967_000
+  await typed($, 'autocompact', '1m')
+  await world.clock.advance(1500)
+  expect(await line(ui)).toMatch(/20% 200k\/1M/)
+  await ui.unmount()
+})
+
+test('idle, the countdown moves on, and a window past its reset says so', async ($, on) => {
+  const world = engine(on)
+  const limits = [
+    { kind: 'five_hour', percentUsed: 95, resetsAt: inHours(1) },
+    { kind: 'seven_day', percentUsed: 24, resetsAt: inHours(100) },
+  ]
+  world.figures = measure(60_000, 0, { limits })
+  await start($)
+  const ui = await $.ui.mount({ ...band(160), surface: 'terminal' })
+  expect(await line(ui)).toMatch(/5h ▰▰▰▰▰ 95% ↻1h00m/)
+  await world.clock.advance(20 * 60_000)
+  expect(await line(ui)).toMatch(/5h ▰▰▰▰▰ 95% ↻40m/)
+  // The engine drops a window whose reset has passed.
+  world.figures = measure(60_000, 0, { limits: limits.slice(1) })
+  await world.clock.advance(41 * 60_000)
+  expect(await line(ui)).toMatch(/5h ▱▱▱▱▱ – reset │ 7d ▰▱▱▱▱ 24%/)
+  await ui.unmount()
+  for (const look of ['classic', 'minimal']) {
+    await run($, `look ${look}`)
+    const desktop = await $.ui.mount({ ...band(160), surface: 'desktop' })
+    expect(await shown(desktop)).toMatch(/5h  \| –/)
+    expect(await shown(desktop)).not.toMatch(/95%/)
+    await desktop.unmount()
+  }
+  expect(await run($, 'show')).toMatch(/🟢 5 HOUR .* –  has reset/)
+})
+
+test('limit percents are whole, and 100% only once the limit is reached', async ($, on) => {
+  const world = engine(on)
+  const ui = await $.ui.mount({ ...band(140), surface: 'terminal' })
+  for (const [used, text] of [[23.5, '24%'], [99.7, '99%'], [100, '100%']] as const) {
+    await measured($, world, measure(60_000, used))
+    expect(await line(ui)).toMatch(new RegExp(`5h [▰▱]+ ${text}`))
+  }
+  await ui.unmount()
 })
 
 test('a figure takes a color only once it runs low', async ($, on) => {
@@ -249,6 +364,24 @@ test('the text band stays on one line at any width', async ($, on) => {
     expect(text.length).toBeLessThanOrEqual(columns)
     if (columns >= 120) expect(text).toMatch(/95k\/200k/)
     if (columns <= 60) expect(text).not.toMatch(/95k\/200k/)
+    await ui.unmount()
+  }
+})
+
+test('a full context fits the narrow text band too: the warning becomes a sign', async ($, on) => {
+  const world = engine(on, AT_400K)
+  await measured($, world, measure(100_000, 57, { window: 1_000_000 }))
+  await run($, 'look terminal')
+  await turn($, 't')
+  await measured($, world, measure(345_000, 57, { window: 1_000_000 }))
+  await complete($, 't')
+  for (const columns of [120, 80, 64, 56, 48, 44]) {
+    const ui = await $.ui.mount({ ...band(columns), surface: 'desktop' })
+    const chip = (await ui.find({ key: 'model-chip' }))!.text
+    const text = await line(ui)
+    // The controls: the chip, three signs and the dot, with their spaces.
+    expect(text.length + chip.length + 10).toBeLessThanOrEqual(columns)
+    expect(text).toMatch(columns >= 80 ? /86% .*⚠ compacts soon/ : /86% ⚠/)
     await ui.unmount()
   }
 })

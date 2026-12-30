@@ -3,7 +3,7 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
 import type { Phase } from '../types'
-import { readLive, readWrap, updateLive, updateTick } from './state'
+import { readLive, readMeter, readWrap, updateLive, updateTick } from './state'
 
 // Background work (a timer, a compaction, a summary) whose failure must not
 // surface as an unhandled rejection.
@@ -30,9 +30,11 @@ export function ensureTicker($: EngineInterface) {
 
 export async function startLive($: EngineInterface, turnId: string) {
   const now = await $.clock.now()
+  const m = await readMeter($)
   await updateLive($, () => ({
     turnId,
     startedAt: now,
+    tokensBefore: m?.isEstimate ? undefined : m?.tokens,
     phase: 'waiting' as const,
     phaseSince: now,
     thinkMs: 0,
@@ -42,6 +44,7 @@ export async function startLive($: EngineInterface, turnId: string) {
     outTokens: 0,
     genMs: 0,
     tools: [],
+    toolCount: 0,
   }))
   ensureTicker($)
 }

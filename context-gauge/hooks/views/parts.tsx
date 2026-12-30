@@ -3,7 +3,7 @@
 import type { EngineInterface, RenderInput, RenderSurface } from 'claude-code'
 
 import type { LookStyle, Meter, TextSize } from '../../types'
-import { bandLimits, contextFill, contextLevel, count, limitLabel, limitLevel, resetIn } from '../format'
+import { bandLimits, contextView, count, limitView } from '../format'
 import type { Level } from '../format'
 import { TEXT } from '../look'
 import type { Palette } from '../look'
@@ -49,33 +49,32 @@ export type Reading = {
   level: Level
 }
 
-// Minimal names a figure's note only once the figure needs you.
+// Minimal names a figure's note only once the figure needs you. The context's
+// note then says where compaction runs, a little before the window is full.
 export function readings(m: Meter, now: number, style: LookStyle, isAll = false): Reading[] {
-  const { limit, ratio, percent } = contextFill(m)
+  const { ratio, percent, figures, level } = contextView(m)
   const isBare = style === 'minimal'
-  const level = contextLevel(ratio)
-  const used = count(m.tokens ?? 0)
+  const compacts = level !== 'ok' && m.threshold ? `compacts at ${count(m.threshold)}` : ''
   const context: Reading = {
     key: 'context',
     label: isBare ? 'ctx' : 'Context',
     ratio,
     percent: `${percent}%`,
-    note: isBare && m.isAutoCompact ? `compacts at ${count(limit)}` : `${used} / ${count(limit)}`,
-    brief: `${used}/${count(limit)}`,
+    note: compacts || figures.replace('/', ' / '),
+    brief: figures,
     level,
   }
-  const limits = (isAll ? m.limits : bandLimits(m)).map((l): Reading => {
-    const left = resetIn(l, now)
-    return {
-      key: l.kind,
-      label: limitLabel(l.kind),
-      ratio: l.percent / 100,
-      percent: `${l.percent}%`,
-      note: left && `resets ${left}`,
-      brief: left && `↻ ${left}`,
-      level: limitLevel(l.percent),
-    }
-  })
+  const limits = (isAll ? m.limits.map(l => limitView(l, now)) : bandLimits(m, now)).map(
+    ({ kind, label, ratio, percent, level, left, ...v }): Reading => ({
+      key: kind,
+      label,
+      ratio,
+      percent,
+      level,
+      note: v.hasReset ? 'has reset' : left && `resets ${left}`,
+      brief: v.hasReset ? 'reset' : left && `↻ ${left}`,
+    }),
+  )
   return [context, ...limits].map(r => (isBare && r.level === 'ok' ? { ...r, note: '', brief: '' } : r))
 }
 

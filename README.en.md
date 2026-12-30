@@ -10,7 +10,7 @@ A usage gauge for Claude Code, built on [Claude Code Mods](https://x.com/ClaudeC
 
 ### What it shows
 
-- **Context**: how far the conversation is on the way to auto-compaction, in percent and tokens, colored when it is near. Claude Code reports where that is for your session. Claude's own meter counts the whole window instead, so the two differ.
+- **Context**: the same percent as `/context` and the status line, of the auto-compact window (400k by default on 1M models), updated with every request of a task. Compaction itself runs a little earlier (about 367k): the figure takes a color and a warning as it gets near. Before the first reply it is Claude Code's estimate.
 - **Usage limits**: the 5-hour and weekly windows with reset countdowns, plus this session's cost. Read from Anthropic when the session starts (no need to wait for the first reply), and again any time from the status panel's ↻ Refresh or `/gauge usage` (at most once a minute). A model's own weekly window (such as 7d Opus) joins the band from 70%; below that it is in the panel.
 - **While a task runs**: what Claude is doing (thinking, writing, tools) and for how long, tokens per second, the running tool, and a **■ Stop** button.
 - **Done notice**: a toast when a turn that took over 20 seconds ends.
@@ -18,7 +18,7 @@ A usage gauge for Claude Code, built on [Claude Code Mods](https://x.com/ClaudeC
 ### What it does
 
 - **Auto wrap-up** (off by default): separate rules for the 5-hour and weekly windows. When one passes its threshold while a task runs, a 10-second countdown, then a note into the running turn: finish the step, save, write a handoff. Once per window.
-- **/compact rule**: past a percent of the way to auto-compaction you set (70% by default), remind you to `/compact`, or compact on its own while idle.
+- **/compact rule**: past a context percent you set (70% by default), remind you to `/compact`, or compact on its own while idle.
 - **Model control**: one button in the band: the five positions as dots, and the model the session really runs on. Press it and a picker opens inside the band: five positions, Fast mode, output style. Each position is a model and an effort level: an alias that follows the latest version (`sonnet`, `opus`…), a 1M variant, a pinned version (`claude-opus-5-6`…), or any id you type (Other id… in settings). Defaults: Sonnet low → Sonnet high → Opus medium → Opus xhigh → Fable high. Fable stays locked until you turn on "Max plan" in settings.
 - **Timeline**: a colored mark on each of your messages (green done, red failed, amber stopped) with a hover card. **History** (◷, or ≡ in the Terminal look) lists, per prompt, the time, what you asked and what Claude answered (the opening of each, free), with a filter; a press jumps back to it. One-line AI summaries are off by default (one Haiku 5.5 call per prompt, uses tokens).
 - **Claude status & usage** (⋯, or ◉ in the Terminal look): claude.ai, the API, Claude Code and the rest, open incidents, and the usage just read. Fetched only when you press ↻ Refresh.

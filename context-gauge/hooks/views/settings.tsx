@@ -3,7 +3,7 @@
 import type { EngineInterface, RenderChildren, RenderInput } from 'claude-code'
 
 import type { CompactMode, EffortName, FooterMode, LookStyle, SettingsTab, Slot } from '../../types'
-import { contextFill, count } from '../format'
+import { compactsAt, count } from '../format'
 import { isCharacters, paletteOf } from '../look'
 import { effortLabel, EFFORTS, isLocked, MODEL_CHOICES, MODEL_ID, modelLabel, setStyle, setYouShouldKnow, stylesOf, toggleFast } from '../models'
 import { changeSettings, clampPercent, SIZES, withRule } from '../settings'
@@ -50,6 +50,7 @@ export async function drawSettings($: EngineInterface, e: SettingsView) {
   const tab = await readSettingsTab($)
   const typing = await readCustomSlot($)
   const m = await readMeter($)
+  const point = compactsAt(m)
   const c = paletteOf(e.surface, s.look.style)
   const isText = isCharacters(e.surface, s.look.style)
   const { Box, Text, Button } = $.ui.resolve(e)
@@ -130,9 +131,11 @@ export async function drawSettings($: EngineInterface, e: SettingsView) {
       )}
       {section(
         'Context',
-        `When to /compact, as a percent of the way to ${
-          m?.isAutoCompact && m.threshold ? `auto-compact (${count(contextFill(m).limit)} tokens)` : 'the full window'
-        }. Auto runs only while idle.`,
+        `When to /compact, by the context percent in the band. Auto runs only while idle.${
+          point === null
+            ? ''
+            : ` Claude compacts by itself at ${point}% (${count(m!.threshold!)})${s.compact.at >= point ? ', before this rule' : ''}.`
+        }`,
         row(
           '/compact',
           '',

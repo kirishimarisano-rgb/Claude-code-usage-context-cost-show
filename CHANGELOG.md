@@ -1,5 +1,32 @@
 # Changelog
 
+## context-gauge 2.0.1
+
+The figures, checked one by one against what Claude Code reports.
+
+**Context**
+
+- During a task the context stood still: Claude Code raises its measure only once the whole turn is done. The band now follows every request, and `+80k` is what the whole turn added.
+- Before the first reply, and in a resumed, cleared or just compacted conversation, it said 0% or kept the old figure. It now shows Claude Code's own estimate until a reply measures it.
+- The percent is now the one `/context` and the status line show: of the auto-compact window (400k by default on 1M models). 2.0.0 measured to the point where compaction runs, about 367k, so it read higher. The color and the warning still go by that point.
+- A window moved by `/autocompact`, `/model` or `/config` shows at once.
+- "Context breakdown" listed tools that load on demand, which are not in the context.
+- With auto-compaction off, a full context says `nearly full`, not `compacts soon`.
+
+**Limits**
+
+- Auto wrap-up could not fire in the middle of a task, for the same reason the context stood still. It now does.
+- A 5-hour or weekly window past its reset kept its old percent, and could set off a wrap-up in the new window. It now says `reset` until the next reading.
+- The countdowns move while idle.
+- Fresh usage from Anthropic was overwritten by the last reply's older figures.
+- Percents are whole, and 100% only once a limit is reached.
+
+**Also**
+
+- A turn of more than 30 tools counted 30.
+- A `/model` or `/effort` you type shows in the control at once.
+- In a narrow Terminal look the warning broke over three lines. It becomes a `⚠`.
+
 ## context-gauge 2.0.0
 
 Rewritten: one 2,100-line file became small ones, and the Classic and Minimal looks are new. Every command and your saved settings carry over. Needs Claude Code 2.1.323 or later.

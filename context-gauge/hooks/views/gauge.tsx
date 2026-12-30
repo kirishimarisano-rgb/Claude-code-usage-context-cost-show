@@ -6,17 +6,16 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 import type { Live, Look, Meter, TurnRow } from '../../types'
 import {
   bar,
-  contextFill,
-  contextLevel,
+  compactsAt,
+  contextView,
   count,
   dollars,
   elapsed,
-  limitLabel,
-  limitLevel,
+  limitView,
   PHASE,
   PHASE_NAME,
   phaseTimes,
-  resetIn,
+  resetMark,
   speed,
   toolName,
 } from '../format'
@@ -40,7 +39,7 @@ export async function drawGauge($: EngineInterface, e: GaugeView, columns: numbe
   const w = await readWrap($)
   const s = await readSettings($)
   const isFolded = await readIsCollapsed($)
-  if (l || w.pending) await readTick($)
+  await readTick($)
   const d: Draw = {
     c: paletteOf(e.surface, s.look.style),
     look: s.look,
@@ -78,9 +77,10 @@ export async function drawGauge($: EngineInterface, e: GaugeView, columns: numbe
         <Box flexDirection="column" marginTop={d.isText ? 1 : undefined}>
           <Text dimColor>
             {[
-              m.usd !== undefined && `${dollars(m.usd)} this session`,
-              m.isAutoCompact && m.threshold && `auto-compact at ${count(m.threshold)}`,
-              m.percent !== undefined && m.threshold && `${m.percent}% of the ${count(m.window)} window`,
+              m.usd !== undefined && `${dollars(m.usd)} this session (estimate)`,
+              m.threshold ? `auto-compact at ${count(m.threshold)}, ${compactsAt(m)}%` : 'auto-compact off',
+              m.modelWindow > m.window && `the model holds ${count(m.modelWindow)}`,
+              m.isEstimate && 'context estimated until the next reply',
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -151,13 +151,10 @@ function drawMeters($: EngineInterface, e: GaugeView, m: Meter, d: Draw) {
 
 function drawTextMeters($: EngineInterface, e: GaugeView, m: Meter, d: Draw) {
   const { Box, Text } = $.ui.resolve(e)
-  const { limit, ratio, percent } = contextFill(m)
+  const { ratio, percent, figures, level } = contextView(m)
   const rows = [
-    { label: 'ctx', ratio, value: `${percent}%`, note: `${count(m.tokens ?? 0)}/${count(limit)}`, level: contextLevel(ratio) },
-    ...m.limits.map(x => {
-      const left = resetIn(x, d.now)
-      return { label: limitLabel(x.kind), ratio: x.percent / 100, value: `${x.percent}%`, note: left && `↻${left}`, level: limitLevel(x.percent) }
-    }),
+    { label: 'ctx', ratio, value: `${percent}%`, note: figures, level },
+    ...m.limits.map(x => limitView(x, d.now)).map(v => ({ label: v.label, ratio: v.ratio, value: v.percent, note: resetMark(v), level: v.level })),
   ]
   const label = Math.max(...rows.map(r => r.label.length)) + 1
   const cells = Math.max(6, Math.min(24, d.width - label - 14))
@@ -240,16 +237,12 @@ function drawRecent($: EngineInterface, e: GaugeView, turns: TurnRow[], d: Draw)
   )
 }
 
-// What fills the context, largest first. The shares are of what compaction
-// waits for, as the context meter's percent is.
+// What fills the context, largest first; the shares are of the same window as
+// the context's percent.
 function drawBreakdown($: EngineInterface, e: GaugeView, m: Meter, d: Draw) {
   const { Box, Text } = $.ui.resolve(e)
-  const { limit } = contextFill(m)
-  const share = (tokens: number) => (limit ? tokens / limit : 0)
-  const rows = [...m.categories]
-    .filter(x => !/free space|buffer/i.test(x.name))
-    .sort((a, b) => b.tokens - a.tokens)
-    .slice(0, 8)
+  const share = (tokens: number) => (m.window ? tokens / m.window : 0)
+  const rows = [...m.categories].sort((a, b) => b.tokens - a.tokens).slice(0, 8)
   return (
     <Box flexDirection="column" rowGap={d.isText ? undefined : 'sm'}>
       {heading($, e, 'Context breakdown', d)}

@@ -2,21 +2,20 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import type { Entry, Meter, TurnRow } from '../types'
+import type { Entry, TurnRow } from '../types'
 import {
   bandLimits,
   bar,
   clockTime,
-  contextFill,
-  contextLevel,
+  compactsAt,
+  contextView,
   count,
   dollars,
   elapsed,
   entryMeta,
-  limitLabel,
-  limitLevel,
+  limitView,
   PHASE,
-  resetIn,
+  resetMark,
   short,
 } from './format'
 import type { Level } from './format'
@@ -27,26 +26,21 @@ import { COMPONENT_LABEL, statusLevel } from './views/status'
 const DOT: Record<Level, string> = { ok: '🟢', warn: '🟡', hot: '🔴' }
 const STATUS_DOT: Record<Entry['status'], string> = { ok: '🟢', error: '🔴', stopped: '🟡', running: '⚪' }
 
-const contextDot = (m: Meter) => DOT[contextLevel(contextFill(m).ratio)]
-
 export async function footerLine($: EngineInterface, row: TurnRow) {
   const m = await readMeter($)
   const s = await readSettings($)
   const now = await $.clock.now()
   const parts: string[] = []
   if (m) {
-    const { percent, ratio } = contextFill(m)
-    parts.push(`${contextDot(m)} ctx ${percent}%${contextLevel(ratio) === 'hot' ? ' compacts soon' : ''}`)
-    for (const x of bandLimits(m)) {
-      const left = resetIn(x, now)
-      parts.push(`${DOT[limitLevel(x.percent)]} ${limitLabel(x.kind)} ${x.percent}%${left && ` ↻${left}`}`)
-    }
+    const { percent, level, warning } = contextView(m)
+    parts.push(`${DOT[level]} ctx ${percent}%${level === 'hot' ? ` ${warning}` : ''}`)
+    for (const x of bandLimits(m, now)) parts.push([DOT[x.level], x.label, x.percent, resetMark(x)].filter(Boolean).join(' '))
     if (m.usd !== undefined) parts.push(dollars(m.usd))
   }
   parts.push(`⏱ ${elapsed(row.ms)}${row.thinkMs ? ` (think ${elapsed(row.thinkMs)})` : ''}`)
   if (row.tools) parts.push(`${row.tools} ${row.tools === 1 ? 'tool' : 'tools'}`)
   if (row.tps) parts.push(`${row.tps} tok/s`)
-  if (m?.tokens !== undefined && s.compact.mode === 'remind' && contextFill(m).percent >= s.compact.at) parts.push('💡 /compact')
+  if (m?.tokens !== undefined && s.compact.mode === 'remind' && contextView(m).percent >= s.compact.at) parts.push('💡 /compact')
   return parts.join('  ·  ')
 }
 
@@ -60,20 +54,18 @@ export async function snapshot($: EngineInterface) {
     rows.push(`${dot} ${label.padEnd(9)} ${a}${b} ${value.padStart(4)}  ${note}`.trimEnd())
   }
   if (m) {
-    const { limit, percent, ratio } = contextFill(m)
-    const isHot = contextLevel(ratio) === 'hot'
-    line(contextDot(m), 'CONTEXT', ratio, `${percent}%`, `${count(m.tokens ?? 0)} / ${count(limit)}${isHot ? ', compacts soon' : ''}`)
+    const { percent, ratio, figures, level, warning } = contextView(m)
+    line(DOT[level], 'CONTEXT', ratio, `${percent}%`, `${figures.replace('/', ' / ')}${level === 'hot' ? `, ${warning}` : ''}`)
     const name: Record<string, string> = { five_hour: '5 HOUR', seven_day: '7 DAY' }
     for (const kind of ['five_hour', 'seven_day']) {
       if (!m.limits.some(x => x.kind === kind)) rows.push(`⚪ ${name[kind]!.padEnd(9)} ${'░'.repeat(14)}    —  after first reply`)
     }
-    for (const x of m.limits) {
-      const left = resetIn(x, now)
-      line(DOT[limitLevel(x.percent)], name[x.kind] ?? limitLabel(x.kind).toUpperCase(), x.percent / 100, `${x.percent}%`, left && `resets ${left}`)
+    for (const x of m.limits.map(l => limitView(l, now))) {
+      line(DOT[x.level], name[x.kind] ?? x.label.toUpperCase(), x.ratio, x.percent, x.hasReset ? 'has reset' : x.left && `resets ${x.left}`)
     }
     if (m.usd !== undefined) rows.push(`💰 COST      ${dollars(m.usd)}`)
   }
-  if (l) rows.push(`${PHASE[l.phase]} · turn ${elapsed(now - l.startedAt)} · ${l.tools.length} tools`)
+  if (l) rows.push(`${PHASE[l.phase]} · turn ${elapsed(now - l.startedAt)} · ${l.toolCount} tools`)
   const surfaces = await $.session.surfaces()
   return `\`\`\`\n${rows.join('\n')}\n\`\`\`\nsettings: /gauge settings · clients: ${surfaces.join(', ') || 'none'}`
 }
@@ -81,7 +73,8 @@ export async function snapshot($: EngineInterface) {
 export async function settingsText($: EngineInterface, commands: string) {
   const s = await readSettings($)
   const m = await readMeter($)
-  const at = m?.isAutoCompact && m.threshold ? `   (of the ${count(m.threshold)} where Claude auto-compacts)` : ''
+  const point = compactsAt(m)
+  const at = point === null ? '' : `   (Claude auto-compacts at ${point}%, ${count(m!.threshold!)})`
   return [
     '```',
     'AUTO WRAP-UP',

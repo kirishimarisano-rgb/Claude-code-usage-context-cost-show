@@ -35,7 +35,8 @@ test('it lists every limit window, the breakdown with numbers, and recent turns'
     categories: [
       { name: 'Messages', tokens: 120_000 },
       { name: 'System prompt', tokens: 8_000 },
-      { name: 'Free space', tokens: 500_000 },
+      { name: 'System tools (deferred)', tokens: 19_000, kind: 'deferred' },
+      { name: 'Free space', tokens: 500_000, kind: 'free' },
     ],
   })
   await measured(
@@ -57,9 +58,10 @@ test('it lists every limit window, the breakdown with numbers, and recent turns'
     expect(texts).toMatch(/7d Opus/)
     expect(texts).toMatch(/Messages.*120k/)
     expect(texts).toMatch(/System prompt.*8k/)
-    expect(texts).not.toMatch(/Free space/)
+    // Tools loaded on demand are not in the context yet.
+    expect(texts).not.toMatch(/Free space|deferred/)
     expect(texts).toMatch(/●  ?\| 3s/)
-    expect(texts).toMatch(/30% of the 200k window/)
+    expect(texts).toMatch(/auto-compact at 190k, 95%/)
     await ui.unmount()
   }
 })

@@ -51,10 +51,10 @@ test('/gauge usage asks Anthropic for the limit windows with the session login',
   // A reply that carries no limit windows keeps the ones just read.
   await measured($, world, measure(60_000, 0, { limits: [] }))
   expect(await run($, 'show')).toMatch(/5 HOUR .* 34%/)
-  // Until their own reset passes.
+  // Past its reset the reading is of the window before.
   await world.clock.advance(3 * 60 * MINUTE)
   await measured($, world, measure(60_000, 0, { limits: [] }))
-  expect(await run($, 'show')).toMatch(/5 HOUR .* —/)
+  expect(await run($, 'show')).toMatch(/5 HOUR .* –  has reset/)
 
   net.status = 403
   expect(await run($, 'usage')).toMatch(/cannot read usage/)
@@ -82,6 +82,21 @@ test('Anthropic is asked at most once a minute, whatever asks', async ($, on) =>
   await ui.press({ key: 'status-refresh' })
   expect(asks()).toBe(2)
   await ui.unmount()
+})
+
+test('what Anthropic just said is not undone by the engine repeating an older reply', async ($, on) => {
+  const world = engine(on)
+  const net = network(on)
+  net.windows = WINDOWS
+  const old = { limits: [{ kind: 'five_hour', percentUsed: 22, resetsAt: inHours(2) }] }
+  await measured($, world, measure(60_000, 0, old))
+  await run($, 'usage')
+  expect(await run($, 'show')).toMatch(/5 HOUR .* 34%/)
+  // The cost moved; the limits are the last reply's, still.
+  await measured($, world, measure(60_000, 0, { ...old, usd: 2, changed: ['cost'] }))
+  expect(await run($, 'show')).toMatch(/5 HOUR .* 34%/)
+  await measured($, world, measure(61_000, 0, { limits: [{ ...old.limits[0]!, percentUsed: 35 }] }))
+  expect(await run($, 'show')).toMatch(/5 HOUR .* 35%/)
 })
 
 test('/gauge usage says so when there is no Claude login', async ($, on) => {

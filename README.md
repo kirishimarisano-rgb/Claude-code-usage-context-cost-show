@@ -10,12 +10,12 @@
 
 輸入框上方的用量細條，加上可折疊的右側面板。需要 Claude Code 2.1.323 以上。
 
-- **Context**：離自動壓縮還有多遠（百分比與 token 數），接近時變色。壓縮點由 Claude Code 回報，會跟著你的設定變。Claude 自己的 context 圈算的是佔整個視窗多少，所以兩個數字不一樣
+- **Context**：和 `/context`、狀態列同一個百分比，也就是佔自動壓縮視窗的多少（1M 模型預設是 400k），任務進行中每次請求都會更新。實際壓縮會早一點發生（約 367k），快到時變色並提醒。第一則回覆之前是 Claude Code 的估計值
 - **額度**：5h / 7d 用量與重置倒數，以及本次 session 花費。session 一開始會向 Anthropic 查一次（不用等第一次回應），之後隨時可以在狀態面板按 ↻ Refresh 或打 `/gauge usage` 再查（至少間隔 60 秒）。某個模型自己的週額度（例如 7d Opus）用到 70% 才會出現在細條上，平常在面板裡看
 - **任務進行中**：思考、輸出、工具各花的時間，tok/s，工具時間軸，**■ Stop** 按鈕
 - **完成通知**：一輪超過 20 秒時，結束會跳 toast
 - **自動收尾（預設關閉）**：5h、週額度各自設定開關與門檻；任務進行中達到門檻時倒數 10 秒，然後在正在跑的那一輪插入收尾指示
-- **/compact 規則**：往自動壓縮走到設定的百分比時，提醒你 /compact（預設 70%），或閒置時自動 /compact
+- **/compact 規則**：context 到設定的百分比時，提醒你 /compact（預設 70%），或閒置時自動 /compact
 - **模型切換**：細條上一顆按鈕，顯示五個檔位的圓點和現在真正在跑的模型；按一下，選擇器在細條內展開：五個檔位、Fast mode、輸出風格，選完自動收起。每一格可選簡稱（sonnet、opus…，跟著最新版）、1M 版本、指定版本（claude-opus-5-6…），或在設定頁選「Other id…」輸入任何模型 id。預設 Sonnet low → Sonnet high → Opus medium → Opus xhigh → Fable high；Fable 只給 Max 方案，要在設定頁打開「Max plan」才會解鎖。
 - **時間軸**：你每則訊息左邊一條色線（綠完成、紅出錯、黃中止），滑鼠停上去浮出卡片（可在設定頁關閉）。細條上的 ◷（Terminal 風格是 ≡）打開 **History** 視窗：每則訊息的時間、你說了什麼、Claude 做了什麼（各取開頭，不花 token），可篩選，點一下跳回那段對話；AI 一句話摘要預設關閉（每段呼叫一次 Haiku 5.5，會用 token）。
 - **Claude 服務狀態與額度**：細條上的 ⋯（Terminal 風格是 ◉）在細條內展開 claude.ai、API、Claude Code 等服務的狀態、進行中的事件，以及剛查到的額度；只有按 ↻ Refresh 才會查詢。
@@ -65,7 +65,7 @@ Windows 的路徑寫成 `C:\\Users\\you\\...\\context-gauge`。要改檔後自�
 | `/gauge settings` | 設定頁 |
 | `/gauge wrap 5h 90\|on\|off` | 5 小時額度的自動收尾 |
 | `/gauge wrap 7d 95\|on\|off` | 週額度的自動收尾 |
-| `/gauge compact 70\|remind\|auto\|off` | 往自動壓縮走到幾 % 時提醒或自動 /compact |
+| `/gauge compact 70\|remind\|auto\|off` | context 到幾 % 時提醒或自動 /compact |
 | `/gauge look classic\|minimal\|terminal` | 顯示風格（見上面「三種風格」） |
 | `/gauge size s\|m\|l` | 文字大小（預設 M；只對 Classic、Minimal 有效，空間不夠時精簡內容，不會縮小字） |
 | `/gauge model` | 打開模型選擇器（在細條內） |
