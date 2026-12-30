@@ -1,43 +1,109 @@
 // What the band measures: the context, the limit windows, Claude's status.
 
-import type { EngineInterface, SessionRateLimit } from 'claude-code'
+import type { EngineInterface, SessionUsage, Timer } from 'claude-code'
 
-import type { Limit } from '../types'
-import { readUsageCheck, updateMeter, updateServiceStatus, updateUsageCheck } from './state'
+import type { Limit, Live, Meter } from '../types'
+import { isMain, isOver } from './format'
+import { quietly } from './live'
+import { readLive, readMeter, readUsageCheck, updateMeter, updateServiceStatus, updateTick, updateUsageCheck } from './state'
 
 // ---------- the meter ----------
 
 const KINDS = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet']
 const rank = (l: Limit) => (KINDS.includes(l.kind) ? KINDS.indexOf(l.kind) : KINDS.length)
 
-export const limitsOf = (rows: readonly SessionRateLimit[]): Limit[] =>
-  rows.map(r => ({ kind: r.kind, percent: r.percentUsed, resetsAt: r.resetsAt }))
+const isSame = (a: Limit, b: Limit) => a.kind === b.kind && a.percent === b.percent && a.resetsAt === b.resetsAt
 
 // Fresh readings over the ones held. A reply reports the 5-hour and weekly
-// windows alone, so a window it leaves out stays until its own reset passes.
-export const mergeLimits = (held: readonly Limit[], fresh: readonly Limit[], now: number): Limit[] =>
-  [
-    ...fresh,
-    ...held.filter(x => !fresh.some(y => y.kind === x.kind) && !(x.resetsAt && Date.parse(x.resetsAt) <= now)),
-  ].sort((a, b) => rank(a) - rank(b))
+// windows alone, so a model's own week stays until its reset passes. The main
+// windows stay past it, as reset, until the next reading.
+const mergeLimits = (held: readonly Limit[], fresh: readonly Limit[], now: number): Limit[] =>
+  [...fresh, ...held.filter(x => !fresh.some(y => y.kind === x.kind) && (isMain(x) || !isOver(x, now)))].sort((a, b) => rank(a) - rank(b))
 
-// Reads the figures with the breakdown /context shows, and with it where
-// auto-compaction runs. `summary` is a local estimate: no request is sent.
+type Reading = Pick<SessionUsage, 'rateLimits' | 'cost'>
+
+// The limits and the cost from what the engine says now.
+const limitsAndCost = (m: Meter | null, { rateLimits, cost }: Reading, now: number) => {
+  const reported = rateLimits.map(r => ({ kind: r.kind, percent: r.percentUsed, resetsAt: r.resetsAt }))
+  const news = reported.filter(r => !(m?.reported ?? []).some(x => isSame(x, r)))
+  return { limits: mergeLimits(m?.limits ?? [], news, now), reported, usd: cost?.usd }
+}
+
+// How much the context moved: since the turn began, or while idle since the
+// last reading. Only from a reply's reading: the first one after an estimate
+// corrects it, and is no growth.
+const deltaOf = (m: Meter | null, l: Live | null, tokens: number | undefined) => {
+  const from = l ? l.tokensBefore : m?.isEstimate ? undefined : m?.tokens
+  if (tokens === undefined || from === undefined) return l ? undefined : m?.delta
+  return !l && tokens === from ? m?.delta : tokens - from
+}
+
+// Reads the figures with the breakdown /context shows: the window the percent
+// is of, where compaction runs, and an estimate of the context for when no
+// reply has measured it yet (a new, resumed, cleared or just compacted
+// conversation). `summary` is counted locally: no request is sent.
 export async function refreshMeter($: EngineInterface) {
   const usage = await $.session.usage({ breakdown: 'summary' })
   const now = await $.clock.now()
-  const { tokens, window, percent, breakdown } = usage.context
-  await updateMeter($, m => ({
-    tokens,
-    window,
-    percent,
-    limits: mergeLimits(m?.limits ?? [], limitsOf(usage.rateLimits), now),
-    usd: usage.cost?.usd,
-    delta: m?.delta,
-    threshold: breakdown?.autoCompactThreshold,
-    isAutoCompact: breakdown?.isAutoCompactEnabled ?? m?.isAutoCompact ?? true,
-    categories: (breakdown?.categories ?? []).filter(c => c.tokens > 0).map(c => ({ name: c.name, tokens: c.tokens })),
-  }))
+  const l = await readLive($)
+  const { tokens, window, breakdown } = usage.context
+  const isOn = breakdown?.isAutoCompactEnabled === true
+  await updateMeter($, m => {
+    const next: Meter = {
+      ...limitsAndCost(m, usage, now),
+      tokens: tokens ?? breakdown?.totalTokens,
+      isEstimate: tokens === undefined,
+      window: (isOn && breakdown.rawMaxTokens) || window,
+      modelWindow: window,
+      threshold: isOn ? breakdown.autoCompactThreshold : undefined,
+      categories: (breakdown?.categories ?? []).filter(c => c.kind === 'used' && c.tokens > 0).map(c => ({ name: c.name, tokens: c.tokens })),
+      delta: deltaOf(m, l, tokens ?? breakdown?.totalTokens),
+    }
+    // The same figures again are no reason to draw.
+    return m && JSON.stringify(next) === JSON.stringify(m) ? m : next
+  })
+}
+
+// Figures without the breakdown, as the engine's own measure brings them. In
+// the middle of a turn only the fill moves, and the rest is read after it.
+export async function noteFigures($: EngineInterface, e: Reading & Pick<SessionUsage, 'context'>, isContext = true) {
+  const { tokens, window } = e.context
+  const l = await readLive($)
+  const m = await readMeter($)
+  if (!m || window !== m.modelWindow || (isContext && !(l && tokens !== undefined))) return refreshMeter($)
+  const now = await $.clock.now()
+  await updateMeter($, x =>
+    x
+      ? {
+          ...x,
+          ...limitsAndCost(x, e, now),
+          ...(tokens === undefined ? {} : { tokens, isEstimate: false, delta: deltaOf(x, l, tokens) }),
+        }
+      : x,
+  )
+}
+
+const SOON_MS = 1000
+
+// A moment after something the engine raises no measure for: a compaction,
+// which replaces the conversation once its hooks are done, or a command that
+// moves the window.
+export function measureSoon($: EngineInterface) {
+  $.clock.after(SOON_MS, () => quietly(refreshMeter($)))
+}
+
+let minuteHand: Timer | null = null
+
+// Once a minute while idle: the countdowns to a reset move on, and what was
+// changed outside the conversation (a window, a model) shows.
+export function startMinuteHand($: EngineInterface) {
+  minuteHand ??= $.clock.every(60_000, () => quietly(idleMinute($)))
+}
+
+async function idleMinute($: EngineInterface) {
+  if ((await readLive($)) || !(await $.session.surfaces()).length) return
+  await refreshMeter($)
+  await updateTick($, n => n + 1)
 }
 
 // ---------- the limits, asked of Anthropic ----------
@@ -82,11 +148,8 @@ export async function checkUsage($: EngineInterface): Promise<boolean> {
       await settle('no usage windows in the answer')
       return true
     }
-    await updateMeter($, m =>
-      m
-        ? { ...m, limits: mergeLimits(m.limits, limits, now) }
-        : { window: 0, isAutoCompact: true, categories: [], limits },
-    )
+    if (!(await readMeter($))) await refreshMeter($)
+    await updateMeter($, m => m && { ...m, limits: mergeLimits(m.limits, limits, now) })
     await settle()
   } catch (error) {
     await settle(String(error).slice(0, 100))

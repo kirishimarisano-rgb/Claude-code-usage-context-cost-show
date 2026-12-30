@@ -90,6 +90,20 @@ async function modelNow($: EngineInterface) {
   }
 }
 
+// A /model or /effort the person ran: named at once where it is sure, and
+// left open where only the next request tells.
+export async function noteSwitch($: EngineInterface, command: string, args: string) {
+  if (command === 'model') {
+    const model = await modelNow($)
+    if (!model || !parseModel(model).family) return
+    await updateCurrent($, c => (c.model && isSameModel(c.model, model) ? c : { ...c, model, effort: undefined }))
+  }
+  if (command === 'effort') {
+    const effort = EFFORTS.find(x => x === args.trim().toLowerCase())
+    if (args.trim()) await updateCurrent($, c => ({ ...c, effort }))
+  }
+}
+
 // Commands cannot run inside a command's own hook: the /gauge forms put them past it.
 export function later($: EngineInterface, fn: () => Promise<void>) {
   $.clock.after(0, () => quietly(fn()))

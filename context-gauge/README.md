@@ -1,6 +1,6 @@
 # Context Gauge
 
-A usage gauge for Claude Code (2.1.323 or later). A thin band above the prompt shows how close the context is to auto-compaction, your 5-hour and weekly usage limits, and what the session has cost. It takes on color as one of them runs low. While Claude works, it shows what is happening and has a Stop button.
+A usage gauge for Claude Code (2.1.323 or later). A thin band above the prompt shows how full the context is, your 5-hour and weekly usage limits, and what the session has cost. It takes on color as one of them runs low. While Claude works, it shows what is happening and has a Stop button.
 
 ```
 /plugin install context-gauge --marketplace kirishimarisano-rgb/Claude-code-usage-context-cost-show
@@ -10,7 +10,7 @@ Full documentation, screenshots and a Traditional Chinese version: <https://gith
 
 ## What it shows
 
-- **Context**: how far the conversation is on the way to auto-compaction, in percent and tokens. Claude's own meter counts the whole window instead, so the two differ.
+- **Context**: the same percent as `/context` and the status line, of the auto-compact window, updated with every request. It warns as the point where compaction runs gets near.
 - **Usage limits**: the 5-hour and weekly windows with reset countdowns, and the session's cost.
 - **While a task runs**: thinking, writing or which tool, how long each has taken, tokens per second, and a **■ Stop** button.
 - **Done notice**: a toast when a turn that took over 20 seconds ends.
@@ -55,7 +55,7 @@ The output of `/gauge` commands stays in the transcript like any command output.
 
 - **Hosts it contacts**: `api.anthropic.com` (`/api/oauth/usage`) and `status.claude.com` (`/api/v2/summary.json`), each written as a fixed address at its `$.http.fetch` call. Both are GET requests with no body. Neither answer is ever turned into a command: the code only reads numbers and status words from them, and caps every text it keeps.
 - **Slash commands it runs** (`$.command.run`): only `/model`, `/effort`, `/fast` and `/plugin enable|disable cc-plugin-you-should-know@builtin`, each when you press its control. The `/model` and `/effort` arguments come from your own five presets, and a model id must match `^[A-Za-z0-9._:\-\[\]]{1,80}$` both when you type it and when it is used.
-- **Settings it writes** (`$.config.set`): only `outputStyle`, when you pick a style. It reads the output style with `$.config.list` and whether the side agent is on with `$.settings.read`. It does not hook `config.set`, permission checks, agents or files, so it never takes a permission decision.
+- **Settings it writes** (`$.config.set`): only `outputStyle`, when you pick a style. It reads the output style with `$.config.list` and whether the side agent is on with `$.settings.read`. It watches `/model`, `/effort`, `/autocompact`, `/config`, `/rewind` and compactions, only to read the figures again after them, and changes none of them. It does not hook `config.set`, permission checks, agents or files, so it never takes a permission decision.
 - **What it reads of the conversation**: `session.append` and `turn.start` see your prompts, `turn.complete` sees the answer's text, and `tool.call` sees tool names and edited file paths. All of it stays in memory to draw History and the marks, and is cleared on restart. Only one thing leaves the machine: with AI summaries on, the opening of a prompt and of its answer go to Anthropic's model API through `$.model.complete`, the same way Claude Code's own requests do.
 - **Conversation changes**: `$.turn.abort` (■ Stop), `$.session.append` (the fixed wrap-up note, off by default) and `$.session.compact` (the /compact rule set to Auto, off by default).
 - **`tests/`**: the automated tests stub `http.fetch`, `model.complete` and other engine calls with fixed answers, so no test reaches the network. Claude Code never loads them in a session.

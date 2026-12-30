@@ -11,26 +11,33 @@ export const START = 1_000_000
 export const inHours = (h: number) => new Date(START + h * 3_600_000).toISOString()
 
 export const measure = (
-  tokens: number,
+  // Undefined before the first reply of a conversation.
+  tokens: number | undefined,
   fiveHour: number,
   more: { window?: number; limits?: Limit[]; usd?: number; changed?: Changed[] } = {},
 ) => {
   const window = more.window ?? 200_000
   return {
-    context: { tokens, window, percent: Math.round((tokens / window) * 100) },
+    context: { tokens, window, percent: tokens === undefined ? undefined : Math.round((tokens / window) * 100) },
     rateLimits: more.limits ?? [{ kind: 'five_hour', percentUsed: fiveHour }],
     cost: { usd: more.usd ?? 1.84 },
     changed: more.changed ?? (['context', 'rateLimits', 'cost'] as Changed[]),
   }
 }
 
-type Category = { name: string; tokens: number }
+// What a compaction leaves.
+export const SUMMARY = [{ role: 'user' as const, text: 'What was done so far.', toolUses: [] }]
+
+type Category = { name: string; tokens: number; kind?: 'used' | 'free' | 'buffer' | 'deferred' }
 
 type Setup = {
   // What the plugin store holds at the start.
   stored?: Record<string, unknown>
-  // Where auto-compaction runs, as /context reports it.
+  // The auto-compact window and where in it compaction runs, as /context
+  // reports them; `estimate` is its own count, there before any reply.
+  compactWindow?: number
   threshold?: number
+  estimate?: number
   categories?: Category[]
   // The clients that draw; none is a session with no band.
   surfaces?: string[]
@@ -51,23 +58,22 @@ export function engine(on: On, setup: Setup = {}) {
     aborted: [] as string[],
     opened: [] as string[],
     model: setup.model ?? '',
+    compactWindow: setup.compactWindow,
     threshold: setup.threshold,
+    estimate: setup.estimate,
     figures: measure(0, 0),
   }
-  on('session.usage', () => ({
-    value: {
-      startedAt: 0,
-      context: {
-        ...world.figures.context,
-        breakdown:
-          world.threshold || setup.categories
-            ? ({ categories: setup.categories ?? [], autoCompactThreshold: world.threshold, isAutoCompactEnabled: true } as never)
-            : undefined,
-      },
-      rateLimits: world.figures.rateLimits,
-      cost: world.figures.cost,
-    },
-  }))
+  on('session.usage', () => {
+    const { context, rateLimits, cost } = world.figures
+    const breakdown = {
+      categories: (setup.categories ?? []).map(c => ({ kind: 'used', ...c })),
+      totalTokens: context.tokens ?? world.estimate ?? 0,
+      rawMaxTokens: world.compactWindow ?? context.window,
+      autoCompactThreshold: world.threshold,
+      isAutoCompactEnabled: world.threshold !== undefined,
+    }
+    return { value: { startedAt: 0, context: { ...context, breakdown: breakdown as never }, rateLimits, cost } }
+  })
   on('session.measure', (_$, e) => ({ changed: [...e.changed] }))
   on('session.surfaces', () => ({ value: (setup.surfaces ?? ['desktop']) as never }))
   on('session.model', () => ({ value: world.model }) as never)
@@ -93,6 +99,9 @@ export function engine(on: On, setup: Setup = {}) {
   on('classic.SessionStart', () => ({}) as never)
   on('session.append', (_$, e, next) => next(e))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.step', async function* (_$, e) {
+    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [] } as never
+  })
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('turn.abort', (_$, e) => {
     world.aborted.push(e.turnId)
@@ -119,6 +128,18 @@ export const run = async ($: Engine, args: string) =>
       presentation: { isFullscreen: false, columns: 100 },
     })
   ).text ?? ''
+
+// One request of a turn, as the engine tells it.
+export async function step($: Engine, turnId: string, model: string, effort?: string, agentId?: string) {
+  const stream = $.turn.step({ turnId, index: 0, model, effort, agentId } as never) as AsyncIterable<unknown>
+  for await (const _ of stream) {
+    // read to its end
+  }
+}
+
+// Another command, as the person types it.
+export const typed = ($: Engine, command: string, args = '') =>
+  $.command.run({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
 
 export const turn = ($: Engine, turnId: string, text = 'go') => $.turn.start({ text, turnId })
 

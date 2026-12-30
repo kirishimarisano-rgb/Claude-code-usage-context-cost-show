@@ -1,21 +1,13 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { band, engine, measure, measured, pane, row, run, shown, start, turn } from './support'
+import { band, engine, measure, measured, pane, row, run, shown, start, step, turn, typed } from './support'
 
 const chip = async ($: Engine, surface: 'desktop' | 'terminal' = 'terminal') => {
   const ui = await $.ui.mount({ ...band(), surface })
   const text = (await ui.find({ key: 'model-chip' }))?.text ?? ''
   await ui.unmount()
   return text
-}
-
-// One request of the main loop, as the engine tells it.
-async function step($: Engine, turnId: string, model: string, effort?: string) {
-  const stream = $.turn.step({ turnId, index: 0, model, effort } as never) as AsyncIterable<unknown>
-  for await (const _ of stream) {
-    // read to its end
-  }
 }
 
 test('/gauge model switches model and effort, and keeps Fable locked without Max', async ($, on) => {
@@ -56,9 +48,6 @@ test('a /model that is refused is told as refused, and nothing is marked', async
 
 test('the control follows a model or effort changed elsewhere', async ($, on) => {
   const world = engine(on)
-  on('turn.step', async function* (_$, e) {
-    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [] } as never
-  })
   await measured($, world, measure(60_000, 10))
   await run($, 'model 3')
   await world.clock.advance(1)
@@ -70,7 +59,7 @@ test('the control follows a model or effort changed elsewhere', async ($, on) =>
   expect(await chip($)).toBe('○○○○○ Opus 5.6 max ›')
   await step($, 't1', 'claude-sonnet-5-6', 'high')
   expect(await chip($)).toBe('○●○○○ Sonnet high ›')
-  // Haiku takes no effort: the model alone decides.
+  // A model that takes no effort: the model alone decides.
   await step($, 't1', 'claude-haiku-5-5')
   expect(await chip($)).toBe('○○○○○ Haiku 5.5 ›')
 })
@@ -180,4 +169,16 @@ test('the desktop chip names the running model', async ($, on) => {
   const ui = await $.ui.mount({ ...band(), surface: 'desktop' })
   expect(await shown(ui)).toMatch(/Context/)
   await ui.unmount()
+})
+
+test('a /model or /effort typed by hand shows in the control at once', async ($, on) => {
+  const world = engine(on)
+  await measured($, world, measure(60_000, 10))
+  await step($, 't1', 'claude-opus-5-6', 'medium')
+  expect(await chip($)).toBe('○○●○○ Opus med ›')
+  // The model is known, its effort only with the next request.
+  await typed($, 'model', 'claude-sonnet-5-6')
+  expect(await chip($)).toBe('○○○○○ Sonnet 5.6 ›')
+  await typed($, 'effort', 'high')
+  expect(await chip($)).toBe('○●○○○ Sonnet high ›')
 })

@@ -6,17 +6,14 @@ import type { Live, Look, Meter, Wrap } from '../../types'
 import {
   bar,
   bandLimits,
-  contextFill,
-  contextLevel,
+  contextView,
   count,
   dollars,
   elapsed,
-  limitLabel,
-  limitLevel,
   PHASE,
   PHASE_NAME,
   phaseTimes,
-  resetIn,
+  resetMark,
   runningTool,
   speed,
   toolName,
@@ -57,10 +54,11 @@ export async function drawBand($: EngineInterface, e: Band) {
   const { Box, Text } = $.ui.resolve(e)
   if (e.props.isCollapsed) {
     // Nothing of it shows: one line, and no second hand.
-    return <Text dimColor>ctx {m ? contextFill(m).percent : 0}%</Text>
+    return <Text dimColor>ctx {m ? contextView(m).percent : 0}%</Text>
   }
   const w = await readWrap($)
-  if (l || w.pending) await readTick($)
+  // Each second of a turn, each minute while idle.
+  await readTick($)
   const now = await $.clock.now()
   const isText = isCharacters(e.surface, look.style)
   return (
@@ -104,29 +102,35 @@ const positionDots = (n: number, at: number | null) => Array.from({ length: n },
 
 // The text band on one line: the richest form that fits `cells`, dropping the
 // delta, then the reset times, the token counts, the cost, then narrowing the
-// bars, and last the weekly window.
+// bars, then the weekly window, and last the words of the warning and the 5-hour
+// window. The sign ⚠ and the percent always stay.
 function fitText(m: Meter, now: number, cells: number) {
-  const { limit, ratio, percent } = contextFill(m)
-  const limits = bandLimits(m)
+  const { percent, figures, level, warning } = contextView(m)
+  const limits = bandLimits(m, now)
   const all = limits.map(x => x.kind)
+  const full = { ctxBar: 16, blocks: 5, tokens: true, delta: true, resets: true, cost: true, kinds: all, isWarned: true }
+  const bare = { ...full, tokens: false, delta: false, resets: false, cost: false }
   const levels = [
-    { ctxBar: 16, blocks: 5, tokens: true, delta: true, resets: true, cost: true, kinds: all },
-    { ctxBar: 16, blocks: 5, tokens: true, delta: false, resets: true, cost: true, kinds: all },
-    { ctxBar: 16, blocks: 5, tokens: true, delta: false, resets: false, cost: true, kinds: all },
-    { ctxBar: 12, blocks: 5, tokens: false, delta: false, resets: false, cost: true, kinds: all },
-    { ctxBar: 10, blocks: 4, tokens: false, delta: false, resets: false, cost: false, kinds: all },
-    { ctxBar: 8, blocks: 3, tokens: false, delta: false, resets: false, cost: false, kinds: all },
-    { ctxBar: 6, blocks: 3, tokens: false, delta: false, resets: false, cost: false, kinds: ['five_hour'] },
+    full,
+    { ...full, delta: false },
+    { ...full, delta: false, resets: false },
+    { ...bare, ctxBar: 12, cost: true },
+    { ...bare, ctxBar: 10, blocks: 4 },
+    { ...bare, ctxBar: 8, blocks: 3 },
+    { ...bare, ctxBar: 6, blocks: 3, kinds: ['five_hour'] },
+    { ...bare, ctxBar: 6, blocks: 3, kinds: ['five_hour'], isWarned: false },
+    { ...bare, ctxBar: 6, kinds: [], isWarned: false },
+    { ...bare, ctxBar: 0, kinds: [], isWarned: false },
   ]
   const width = (f: (typeof levels)[number]) => {
     let w = 2 + 4 + f.ctxBar + 1 + `${percent}%`.length
-    if (f.tokens && m.tokens !== undefined) w += 1 + `${count(m.tokens)}/${count(limit)}`.length
+    if (f.tokens && m.tokens !== undefined) w += 1 + figures.length
     if (f.delta && m.delta) w += 2 + count(m.delta).length
-    if (contextLevel(ratio) === 'hot') w += 16
+    if (level === 'hot') w += f.isWarned ? 3 + warning.length : 2
     for (const x of limits) {
       if (!f.kinds.includes(x.kind)) continue
-      w += 3 + limitLabel(x.kind).length + 1 + f.blocks + 1 + `${x.percent}%`.length
-      if (f.resets) w += 2 + resetIn(x, now).length
+      w += 3 + x.label.length + 1 + f.blocks + 1 + x.percent.length
+      if (f.resets) w += 1 + resetMark(x).length
     }
     if (f.cost && m.usd !== undefined) w += 3 + dollars(m.usd).length
     return w
@@ -140,8 +144,7 @@ async function drawTextRow($: EngineInterface, e: Band, m: Meter, now: number, c
   const cur = await readCurrent($)
   const status = await readServiceStatus($)
   const isOpen = await readIsPickerOpen($)
-  const { limit, ratio, percent } = contextFill(m)
-  const level = contextLevel(ratio)
+  const { ratio, percent, figures, level, warning } = contextView(m)
   const name = `${positionDots(prefs.slots.length, activeSlot(cur, prefs))} ${cur.fast ? '⚡ ' : ''}${runningLabel(cur, prefs)}`
   // What the controls beside the meters take, and a little to spare: the
   // meters drop detail and clip, the controls never do.
@@ -165,7 +168,7 @@ async function drawTextRow($: EngineInterface, e: Band, m: Meter, now: number, c
         {fit.tokens && m.tokens !== undefined && (
           <Text dimColor>
             {' '}
-            {count(m.tokens)}/{count(limit)}
+            {figures}
           </Text>
         )}
         {fit.delta && m.delta ? (
@@ -175,21 +178,21 @@ async function drawTextRow($: EngineInterface, e: Band, m: Meter, now: number, c
             {count(m.delta)}
           </Text>
         ) : null}
-        {level === 'hot' && <Text color={c.hot}> ⚠ compacts soon</Text>}
-        {bandLimits(m)
+        {level === 'hot' && <Text color={c.hot}> ⚠{fit.isWarned ? ` ${warning}` : ''}</Text>}
+        {bandLimits(m, now)
           .filter(x => fit.kinds.includes(x.kind))
           .map(x => {
-            const color = c[limitLevel(x.percent)]
-            const [a, b] = bar(x.percent / 100, fit.blocks, '▰', '▱')
-            const left = resetIn(x, now)
+            const color = c[x.level]
+            const [a, b] = bar(x.ratio, fit.blocks, '▰', '▱')
+            const mark = resetMark(x)
             return (
               <Box flexDirection="row">
                 {sep}
-                <Text dimColor>{limitLabel(x.kind)} </Text>
+                <Text dimColor>{x.label} </Text>
                 <Text color={color}>{a}</Text>
                 <Text color={c.rule}>{b}</Text>
-                <Text color={color}> {x.percent}%</Text>
-                {fit.resets && left !== '' && <Text dimColor> ↻{left}</Text>}
+                <Text color={color}> {x.percent}</Text>
+                {fit.resets && mark !== '' && <Text dimColor> {mark}</Text>}
               </Box>
             )
           })}
@@ -227,7 +230,7 @@ function drawTextLive($: EngineInterface, e: Band, l: Live, now: number, c: Pale
       <Text>{elapsed(t.open)}</Text>
       <Text color={c.rule}> │ </Text>
       <Text dimColor>turn {elapsed(t.total)}</Text>
-      {t.think > 0 && <Text dimColor> · think {elapsed(t.think)}</Text>}
+      {t.think >= 1000 && <Text dimColor> · think {elapsed(t.think)}</Text>}
       {tps !== null && <Text dimColor> · {tps} tok/s</Text>}
       {running && (
         <Text dimColor>

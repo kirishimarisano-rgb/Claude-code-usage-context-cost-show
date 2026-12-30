@@ -3,17 +3,23 @@ export type Limit = { kind: string; percent: number; resetsAt?: string }
 export type Category = { name: string; tokens: number }
 
 export type Meter = {
+  // What the last reply was answered over; before one, the engine's estimate.
   tokens?: number
+  isEstimate: boolean
+  // What the percent is of, as in /context and the status line: the
+  // auto-compact window, or the model's own while auto-compaction is off.
   window: number
-  // Of the model's whole window, as Claude Code's own meter counts it.
-  percent?: number
+  modelWindow: number
   // Where auto-compaction runs, in tokens; absent while it is off.
   threshold?: number
-  isAutoCompact: boolean
+  // What fills the context, by kind.
   categories: Category[]
   limits: Limit[]
+  // The limits as the engine last gave them: it repeats a reading until the
+  // next reply, and a repeat is no news over what Anthropic said since.
+  reported: Limit[]
   usd?: number
-  // How much the context grew or shrank when it last changed.
+  // How much the running or last turn moved the context, or a compaction since.
   delta?: number
 }
 
@@ -30,6 +36,8 @@ export type ToolRow = {
 export type Live = {
   turnId: string
   startedAt: number
+  // The context as the turn found it, where a reply had measured it.
+  tokensBefore?: number
   phase: Phase
   phaseSince: number
   thinkMs: number
@@ -38,7 +46,9 @@ export type Live = {
   waitMs: number
   outTokens: number
   genMs: number
+  // The latest calls, and how many there were in all.
   tools: ToolRow[]
+  toolCount: number
 }
 
 export type TurnRow = {
@@ -83,7 +93,7 @@ export type TimelinePrefs = { isAiSummary: boolean; isMarked: boolean }
 export type GaugeSettings = {
   wrap5h: WrapRule
   wrap7d: WrapRule
-  // `at` is a percent of the way to auto-compaction, as the band shows it.
+  // `at` is a percent of the context, as the band shows it.
   compact: { mode: CompactMode; at: number }
   footer: FooterMode
   look: Look

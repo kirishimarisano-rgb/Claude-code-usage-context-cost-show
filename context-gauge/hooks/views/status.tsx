@@ -4,7 +4,7 @@
 import type { EngineInterface, RenderInput } from 'claude-code'
 
 import type { Meter, ServiceStatus } from '../../types'
-import { elapsed, limitLabel, limitLevel, resetIn } from '../format'
+import { elapsed, limitView, resetMark } from '../format'
 import type { Level } from '../format'
 import { isCharacters, paletteOf } from '../look'
 import type { Palette } from '../look'
@@ -36,10 +36,8 @@ export const statusColor = (st: ServiceStatus, c: Palette) => (st.error ? c.rule
 
 export const limitsText = (m: Meter | null, now: number) =>
   (m?.limits ?? [])
-    .map(x => {
-      const left = resetIn(x, now)
-      return `${limitLabel(x.kind)} ${x.percent}%${left && ` ↻${left}`}`
-    })
+    .map(x => limitView(x, now))
+    .map(x => [x.label, x.percent, resetMark(x)].filter(Boolean).join(' '))
     .join(' · ')
 
 export async function drawStatus($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
@@ -82,19 +80,17 @@ export async function drawStatus($: EngineInterface, e: RenderInput<'AbovePrompt
       ))}
       {(m?.limits ?? []).length > 0 && (
         <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-          {m!.limits.map(x => {
-            const level = limitLevel(x.percent)
-            const left = resetIn(x, now)
-            return (
+          {m!.limits
+            .map(x => limitView(x, now))
+            .map(x => (
               <Box flexDirection="row">
-                <Text dimColor>{limitLabel(x.kind)} </Text>
-                <Text tabular color={level === 'ok' ? undefined : c[level]}>
-                  {x.percent}%
+                <Text dimColor>{x.label} </Text>
+                <Text tabular color={x.level === 'ok' ? undefined : c[x.level]}>
+                  {x.percent}
                 </Text>
-                {left !== '' && <Text dimColor> resets {left}</Text>}
+                {(x.hasReset || x.left !== '') && <Text dimColor>{x.hasReset ? ' has reset' : ` resets ${x.left}`}</Text>}
               </Box>
-            )
-          })}
+            ))}
           {check && !check.error && <Text dimColor>· read {elapsed(now - check.at)} ago</Text>}
         </Box>
       )}

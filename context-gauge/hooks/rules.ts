@@ -4,10 +4,10 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
 import type { Limit } from '../types'
-import { contextFill, limitLabel, reason } from './format'
+import { contextView, isOver, limitLabel, reason, wholePercent } from './format'
 import { ensureTicker, quietly } from './live'
 import { readCompactAt, readLive, readMeter, readSettings, readWrap, updateCompactAt, updateWrap } from './state'
-import { refreshMeter } from './usage'
+import { measureSoon, noteFigures, refreshMeter } from './usage'
 
 // ---------- wrap-up ----------
 
@@ -40,20 +40,41 @@ export async function checkWrap($: EngineInterface, limits: readonly Limit[]) {
   const s = await readSettings($)
   const w = await readWrap($)
   if (w.pending || !(await readLive($))) return
+  const now = await $.clock.now()
   const hit = limits.find(l => {
+    // A reading of the window before says nothing of this one.
+    if (isOver(l, now)) return false
     const rule = l.kind === 'five_hour' ? s.wrap5h : l.kind === 'seven_day' ? s.wrap7d : null
     return rule?.isOn && l.percent >= rule.at
   })
   if (!hit) return
   const key = windowKey(hit)
   if (w.fired.includes(key)) return
-  const label = `${limitLabel(hit.kind)} ${hit.percent}%`
-  const deadline = (await $.clock.now()) + WRAP_DELAY_MS
-  await updateWrap($, x => ({ ...x, pending: { deadline, key, label } }))
+  const label = `${limitLabel(hit.kind)} ${wholePercent(hit.percent)}%`
+  const deadline = now + WRAP_DELAY_MS
+  // Requests that end together (subagents) all come here: the first one arms it.
+  let isFirst = false
+  await updateWrap($, x => {
+    isFirst = !x.pending && !x.fired.includes(key)
+    return isFirst ? { ...x, pending: { deadline, key, label } } : x
+  })
+  if (!isFirst) return
   $.ui.toast(`${label}: wrap-up prompt in ${WRAP_DELAY_MS / 1000}s (cancel above the prompt)`, { timeoutMs: WRAP_DELAY_MS })
   stopWrapTimer()
   wrapTimer = $.clock.after(WRAP_DELAY_MS, () => quietly(fireWrap($)))
   ensureTicker($)
+}
+
+// After each request of a turn, a subagent's too. The engine raises its own
+// measure only once the whole turn is done, which can be an hour away: until
+// then this is what moves the band, and what sees a limit pass its threshold.
+export async function afterStep($: EngineInterface) {
+  try {
+    await noteFigures($, await $.session.usage())
+    await checkWrap($, (await readMeter($))?.limits ?? [])
+  } catch {
+    // The next request reads them again; this one's answer must not fail.
+  }
 }
 
 function settleWrap($: EngineInterface) {
@@ -93,12 +114,14 @@ export async function checkCompact($: EngineInterface) {
   const { compact } = await readSettings($)
   const m = await readMeter($)
   if (compact.mode === 'off' || m?.tokens === undefined || (await readLive($)) || isCompacting) return
-  const { percent } = contextFill(m)
+  const { percent } = contextView(m)
   if (percent < compact.at) {
     await updateCompactAt($, () => null)
     return
   }
   if ((await readCompactAt($)) !== null) return
+  // An estimate is enough for a reminder, not to compact a conversation just resumed.
+  if (compact.mode === 'auto' && m.isEstimate) return
   await updateCompactAt($, () => percent)
   if (compact.mode === 'remind') {
     $.ui.toast(`Context ${percent}%: a good point to /compact`, { timeoutMs: 8000 })
@@ -114,7 +137,7 @@ async function compactNow($: EngineInterface) {
   try {
     const { skip } = await $.session.compact()
     if (skip) $.ui.toast(`Compaction did not run (${skip})`, { timeoutMs: 8000 })
-    await refreshMeter($)
+    measureSoon($)
   } catch (error) {
     $.ui.toast(`Compaction did not run (${reason(error)})`, { timeoutMs: 8000 })
   } finally {

@@ -55,20 +55,28 @@ export const bar = (ratio: number, width: number, full = '━', empty = '─') =
 
 // ---------- the context and the limits ----------
 
-// How far the context is toward the point auto-compaction runs, or toward the
-// whole window while it is off. The number, the bar, the warning and the
-// /compact rule all read this one figure.
-export const contextFill = (m: Meter) => {
-  const limit = m.isAutoCompact && m.threshold ? m.threshold : m.window
-  const ratio = m.tokens === undefined || !limit ? 0 : m.tokens / limit
-  return { limit, ratio, percent: Math.min(999, Math.round(ratio * 100)) }
-}
-
 const levelAt = (ratio: number, warnAt: number, hotAt: number): Level =>
   ratio >= hotAt ? 'hot' : ratio >= warnAt ? 'warn' : 'ok'
 
-export const contextLevel = (ratio: number) => levelAt(ratio, 0.75, 0.9)
-export const limitLevel = (percent: number) => levelAt(percent / 100, 0.7, 0.9)
+// The context as every view tells it. The percent is Claude Code's own, of the
+// auto-compact window; the level is how near compaction is, which runs a
+// little before that window is full.
+export const contextView = (m: Meter) => {
+  const used = m.tokens ?? 0
+  const ratio = m.window ? used / m.window : 0
+  const point = m.threshold ?? m.window
+  return {
+    ratio,
+    percent: Math.min(999, Math.round(ratio * 100)),
+    figures: `${count(used)}/${count(m.window)}`,
+    level: levelAt(point ? used / point : 0, 0.75, 0.9),
+    // Said once it is hot.
+    warning: m.threshold ? 'compacts soon' : 'nearly full',
+  }
+}
+
+// Where compaction runs, as a percent of the context; null while it is off.
+export const compactsAt = (m: Meter | null) => (m?.threshold && m.window ? Math.round((m.threshold / m.window) * 100) : null)
 
 const LIMIT_LABEL: Record<string, string> = {
   five_hour: '5h',
@@ -79,11 +87,38 @@ const LIMIT_LABEL: Record<string, string> = {
 }
 export const limitLabel = (kind: string) => LIMIT_LABEL[kind] ?? kind
 
+// Whole, and never 100% before the limit is reached.
+export const wholePercent = (percent: number) => (percent >= 100 ? Math.round(percent) : Math.min(99, Math.round(percent)))
+
+// A window past its reset: its reading is of the window before, and the next
+// one comes with a reply or a check.
+export const isOver = (l: Limit, now: number) => l.resetsAt !== undefined && Date.parse(l.resetsAt) <= now
+
+// One limit window as every view tells it. `left` is the time to its reset.
+export const limitView = (l: Limit, now: number) => {
+  const hasReset = isOver(l, now)
+  const percent = wholePercent(l.percent)
+  return {
+    kind: l.kind,
+    label: limitLabel(l.kind),
+    ratio: hasReset ? 0 : l.percent / 100,
+    percent: hasReset ? '–' : `${percent}%`,
+    left: hasReset ? '' : resetIn(l, now),
+    hasReset,
+    level: hasReset ? ('ok' as Level) : levelAt(percent / 100, 0.7, 0.9),
+  }
+}
+export type LimitView = ReturnType<typeof limitView>
+
+// The reset in few characters: ↻1h51m, or that it has passed.
+export const resetMark = (v: LimitView) => (v.hasReset ? 'reset' : v.left && `↻${v.left}`)
+
 // The windows an account always has; a model's own week joins the band only
 // once it runs low.
 const MAIN = ['five_hour', 'seven_day', 'spend_limit']
-const isMain = (l: Limit) => MAIN.includes(l.kind)
-export const bandLimits = (m: Meter) => m.limits.filter(l => isMain(l) || limitLevel(l.percent) !== 'ok')
+export const isMain = (l: Limit) => MAIN.includes(l.kind)
+export const bandLimits = (m: Meter, now: number) =>
+  m.limits.filter(l => isMain(l) || limitView(l, now).level !== 'ok').map(l => limitView(l, now))
 
 // ---------- a running turn ----------
 

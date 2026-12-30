@@ -134,3 +134,12 @@ test('AI summaries are asked for only when on, and a failure says why', async ($
   expect(await shown(ui)).toMatch(/no summary \(not found 404\).*✦ Fixed the layout\./)
   await ui.unmount()
 })
+
+test('a turn of many tools counts them all', async ($, on) => {
+  const world = engine(on, { surfaces: [] })
+  on('tool.call', () => ({ result: '' }) as never)
+  await measured($, world, measure(60_000, 10))
+  await turn($, 't')
+  for (let i = 0; i < 42; i++) await $.tool.call({ tool: 'Bash', command: 'true', tool_use_id: `x${i}` } as never)
+  expect((await complete($, 't')).text).toMatch(/42 tools/)
+})
