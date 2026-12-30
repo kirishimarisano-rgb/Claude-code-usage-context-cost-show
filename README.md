@@ -6,21 +6,29 @@
 
 ![preview](docs/preview-dark.png)
 
-上面兩條是 Classic 風格（任務進行中、快滿時），最下面是 Terminal 風格。Desktop 和手機 app 用一行高的 SVG 畫用量，字體用系統字體（Windows 是 Segoe UI）；終端與 Terminal 風格用文字畫，永遠一行。
+由上到下：Classic（任務進行中、快滿時）、Minimal、Terminal。這張圖是用 mod 實際產生的內容排出來的示意圖，不是 Desktop 截圖，按鈕和間距以 app 為準。
 
-輸入框上方的用量細條，加上可折疊的右側面板。
+輸入框上方的用量細條，加上可折疊的右側面板。需要 Claude Code 2.1.323 以上。
 
-- **Context**：用量百分比與 token 數，接近自動壓縮門檻時變紅並顯示 `compacts soon`
-- **額度**：5h / 7d 用量與重置倒數，以及本次 session 花費。session 一開始會向 Anthropic 查一次（不用等第一次回應），之後隨時可以在 ◉ 按 ↻ Refresh 或打 `/gauge usage` 再查（至少間隔 60 秒）
+- **Context**：離自動壓縮還有多遠（百分比與 token 數），接近時變色。壓縮點由 Claude Code 回報，會跟著你的設定變。Claude 自己的 context 圈算的是佔整個視窗多少，所以兩個數字不一樣
+- **額度**：5h / 7d 用量與重置倒數，以及本次 session 花費。session 一開始會向 Anthropic 查一次（不用等第一次回應），之後隨時可以在狀態面板按 ↻ Refresh 或打 `/gauge usage` 再查（至少間隔 60 秒）。某個模型自己的週額度（例如 7d Opus）用到 70% 才會出現在細條上，平常在面板裡看
 - **任務進行中**：思考、輸出、工具各花的時間，tok/s，工具時間軸，**■ Stop** 按鈕
 - **完成通知**：一輪超過 20 秒時，結束會跳 toast
 - **自動收尾（預設關閉）**：5h、週額度各自設定開關與門檻；任務進行中達到門檻時倒數 10 秒，然後在正在跑的那一輪插入收尾指示
-- **/compact 規則**：context 到設定的百分比時，提醒你 /compact（預設 70%），或閒置時自動 /compact
-- **模型切換**：細條上一顆按鈕：五個檔位的圓點（●○○○○，實心是目前的檔位）加模型名稱；按一下，選擇器在細條內展開：五個檔位、Fast mode、輸出風格，選完自動收起。每一格可選簡稱（sonnet、opus…，跟著最新版）、1M 版本、指定版本（claude-opus-5-5…），或在設定頁輸入任何模型 id。預設 Sonnet low → Sonnet high → Opus medium → Opus xhigh → Fable high；Fable 只給 Max 方案，要在設定頁打開「Max plan」才會解鎖。
-- **時間軸**：你每則訊息左邊一條色線（綠完成、紅出錯、黃中止），滑鼠停上去浮出卡片（可在設定頁關閉）。細條上的 ≡ 打開 **History** 視窗：每則訊息的時間、你說了什麼、Claude 做了什麼（各取開頭，不花 token），可篩選，點一下跳回那段對話；AI 一句話摘要預設關閉（每段呼叫一次 Haiku 5.5，會用 token）。
-- **Claude 服務狀態與額度**：細條上的 ◉ 在細條內展開 claude.ai、API、Claude Code 等服務的狀態、進行中的事件，以及剛查到的額度；只有按 ↻ Refresh 才會查詢。
+- **/compact 規則**：往自動壓縮走到設定的百分比時，提醒你 /compact（預設 70%），或閒置時自動 /compact
+- **模型切換**：細條上一顆按鈕，顯示五個檔位的圓點和現在真正在跑的模型；按一下，選擇器在細條內展開：五個檔位、Fast mode、輸出風格，選完自動收起。每一格可選簡稱（sonnet、opus…，跟著最新版）、1M 版本、指定版本（claude-opus-5-6…），或在設定頁選「Other id…」輸入任何模型 id。預設 Sonnet low → Sonnet high → Opus medium → Opus xhigh → Fable high；Fable 只給 Max 方案，要在設定頁打開「Max plan」才會解鎖。
+- **時間軸**：你每則訊息左邊一條色線（綠完成、紅出錯、黃中止），滑鼠停上去浮出卡片（可在設定頁關閉）。細條上的 ◷（Terminal 風格是 ≡）打開 **History** 視窗：每則訊息的時間、你說了什麼、Claude 做了什麼（各取開頭，不花 token），可篩選，點一下跳回那段對話；AI 一句話摘要預設關閉（每段呼叫一次 Haiku 5.5，會用 token）。
+- **Claude 服務狀態與額度**：細條上的 ⋯（Terminal 風格是 ◉）在細條內展開 claude.ai、API、Claude Code 等服務的狀態、進行中的事件，以及剛查到的額度；只有按 ↻ Refresh 才會查詢。
 - **You should know**：Anthropic 內建的側邊 agent（`cc-plugin-you-should-know@builtin`），可在設定頁一鍵開關。
-- **設定頁**：`/gauge settings`，或細條旁的 ⚙；分成 Usage / Models / Timeline / Display 四頁
+- **設定頁**：`/gauge settings`，或 ⋯ → Settings（Terminal 風格是 ⚙）；分成 Usage / Models / Timeline / Display 四頁
+
+### 三種風格
+
+- **Classic**（預設）：每一項有數字和細條，用 app 自己的元件畫，顏色跟著你的主題（深色、淺色都行）。平常安靜，快滿才變色。
+- **Minimal**：只有數字，要注意的那一項才有顏色和說明。
+- **Terminal**：最原本的文字進度條（`◆ ctx ━━━── │ 5h ▰▱▱▱▱`），永遠一行，在 Desktop 和 VS Code 也用等寬字。在終端裡，三種風格都是這個樣子。
+
+視窗變窄時先收說明文字，再收花費，最後收週額度；按鈕一直都在。
 
 ### 安裝（CLI 和 Desktop 都適用）
 
@@ -57,9 +65,9 @@ Windows 的路徑寫成 `C:\\Users\\you\\...\\context-gauge`。要改檔後自�
 | `/gauge settings` | 設定頁 |
 | `/gauge wrap 5h 90\|on\|off` | 5 小時額度的自動收尾 |
 | `/gauge wrap 7d 95\|on\|off` | 週額度的自動收尾 |
-| `/gauge compact 70\|remind\|auto\|off` | context 到幾 % 時提醒或自動 /compact |
-| `/gauge look classic\|minimal\|terminal` | 顯示風格：Classic（深綠/深黃/深紅，預設）、Minimal（低飽和）、Terminal（最原本的文字進度條，Desktop 也用文字畫） |
-| `/gauge size s\|m\|l` | 文字大小（預設 M；只對 Classic、Minimal 有效，空間不夠時先精簡內容再縮小） |
+| `/gauge compact 70\|remind\|auto\|off` | 往自動壓縮走到幾 % 時提醒或自動 /compact |
+| `/gauge look classic\|minimal\|terminal` | 顯示風格（見上面「三種風格」） |
+| `/gauge size s\|m\|l` | 文字大小（預設 M；只對 Classic、Minimal 有效，空間不夠時精簡內容，不會縮小字） |
 | `/gauge model` | 打開模型選擇器（在細條內） |
 | `/gauge model 1-5` | 切到第幾格 |
 | `/gauge models on\|off` | 顯示或隱藏模型控制 |
@@ -75,7 +83,7 @@ Windows 的路徑寫成 `C:\\Users\\you\\...\\context-gauge`。要改檔後自�
 | `/gauge marks on\|off` | 訊息上的時間軸色線 |
 | `/gauge footer auto\|on\|off` | 每輪回答下附一行用量；`auto`（預設）只在沒有客戶端能畫細條時開啟，例如雲端 session |
 
-上方細條只在終端與 Claude Code Desktop 顯示，手機 app 不顯示。右側面板要在終端全螢幕、寬度 110 欄以上才會停靠在右側。雲端 session 沒有可以畫 mod 介面的客戶端，所以只能看 `/gauge` 的文字快照。
+上方細條在終端、Claude Code Desktop 和 VS Code 顯示，手機 app 不顯示。右側面板要在終端全螢幕、寬度 110 欄以上才會停靠在右側。雲端 session 沒有可以畫 mod 介面的客戶端，所以只能看 `/gauge` 的文字快照。
 
 ### 雲端 session（claude.ai/code）
 
@@ -108,7 +116,7 @@ claude plugin install context-gauge@kirishima-mods
   - `https://status.claude.com/api/v2/summary.json`：只在按 ↻ Refresh 時，不帶憑證。
   - `https://api.anthropic.com/api/oauth/usage`：session 開始時一次（可在設定頁關閉）、按 ↻ Refresh 或 `/gauge usage` 時，至少間隔 60 秒。用的是 Claude Code 自己的登入：mod 只拿到一個代號，看不到憑證本身，而且 Claude Code 只會把它送到 Anthropic。
 - 會呼叫的 Claude Code 指令固定為 `/model`、`/effort`、`/fast`、`/plugin enable|disable cc-plugin-you-should-know@builtin`，以及 `/config` 的 `outputStyle`；模型 id 只接受英數與 `. _ - [ ] :`，在輸入與切換時各檢查一次。
-- 不執行程式、不讀寫專案檔案；SVG 只放數字與固定標籤，不放你或 Claude 的文字；狀態頁回傳的文字有長度上限。
+- 不執行程式、不讀寫專案檔案；狀態頁和額度回傳的文字有長度上限，只拿來顯示。
 - 自動收尾插入的提示、自動 /compact 都是固定內容，且預設關閉或只提醒。
 
 ### 已知限制
@@ -119,7 +127,8 @@ claude plugin install context-gauge@kirishima-mods
 - 時間軸只記得 mod 載入後的訊息，重開 Claude Code 會清空；少數沒有訊息編號的回合不能跳回。
 - mod 讀不到你的方案，Fable 檔位要你在設定頁自己打開「Max plan」。
 - Fast mode 是否可用取決於帳號（可能需要 usage credits）。
-- 切換模型時，對話裡會留下 `/model`、`/effort` 的紀錄。
+- 切換模型時，對話裡會留下 `/model`、`/effort` 的紀錄，而且 Claude Code 會把它存成新 session 的預設。
+- 每個 session 送出第一則訊息之前，Claude Code 不會告訴 mod 目前的 effort，所以按鈕先只顯示模型名稱。
 
 ### 開發
 

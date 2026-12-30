@@ -1,5 +1,33 @@
 # Changelog
 
+## context-gauge 2.0.0
+
+Rewritten: one 2,100-line file became small ones, and the Classic and Minimal looks are new. Every command and your saved settings carry over. Needs Claude Code 2.1.323 or later.
+
+**Looks**
+
+- Classic and Minimal are drawn with the app's own elements, in your theme's colors, light or dark. Before, they were pictures with fixed colors. They stay quiet until something runs low.
+- Fewer controls in the band: the model, History (◷) and ⋯, which opens status, usage, the side panel and settings. History is there once, not twice.
+- A narrow window drops the notes first, then the cost, then the weekly window. The controls always stay.
+- Terminal keeps its characters and layout. It is now monospaced on Desktop and VS Code too, and a reset more than a day away reads `4d23h`, not `119h21m`.
+- The band folds with the terminal's `[-]`, and the side panel shows a glance when you minimize it on Desktop.
+- Settings use drop-downs, and the model list has the newest versions.
+
+**Fixed**
+
+- The context percent was of the whole window while the bar and the warning followed auto-compaction. At 345k tokens it could read 35% beside `compacts soon`. Percent, bar, warning and the /compact rule now all measure the way to auto-compaction, as Claude Code reports it for your session.
+- For the same reason the 70% /compact reminder could never fire on a 1M model that compacts near 400k.
+- After `/clear`, `/resume` or `/branch` your settings went back to the defaults, and the next change saved the defaults over them.
+- A `/model` that was refused still said "→ Opus med" and marked the position. It now says why, and marks nothing.
+- With the model or effort changed elsewhere, the control kept the old name. It now names what the last request ran on, and claims no position before the first one.
+- The per-model weekly window (7d Opus) was missing from Classic and Minimal, and vanished from Terminal after the next reply.
+- "At most once a minute" was not kept for the usage check. It is now, however you ask.
+- A turn that succeeded after one failed tool was marked red. It is green, and says how many failed.
+- The mark on your messages redrew the message as plain text. It now sits beside the message as the app draws it.
+- The last change of the context (`+50k`) vanished when only the cost moved.
+- Any settings change made the /compact reminder fire again.
+- Two sessions no longer overwrite each other's settings.
+
 ## context-gauge 1.2.0
 
 - The model control is buttons now, not a draggable slider. The band shows the five positions as dots with the model name (`●○○○○ Opus xhigh ›`), and a press opens the picker, where each position is a button. Anthropic's plugin directory could not read the slider's surface module, so the plugin no longer has one (`hooks/slider.tsx` is gone).
